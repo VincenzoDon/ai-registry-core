@@ -210,7 +210,7 @@ export function PublisherAgreementPage() {
           agrees to use any logos to which you have provided a license grant
           herein only in connection with the AI Registry, and to not use those
           logos in any other manner. You may cancel the license to any or all
-          logos provided by you in this clause 3(f) by both a) informing Eclipse
+          logos provided by you in this clause 3(e) by both a) informing Eclipse
           in writing at{" "}
           <a
             href="mailto:license@eclipse.org"
@@ -258,7 +258,7 @@ export function PublisherAgreementPage() {
           installation, use, or licensing of any AI Artifact, enforcing
           third-party intellectual property rights in an AI Artifact, or
           reporting usage of an AI Artifact to you. We may track usage, monitor,
-          and/ormoderate AI Registry listings, and more generally use the AI
+          and/or moderate AI Registry listings, and more generally use the AI
           Registry listings as described in the AI Registry Terms of Use and
           applicable law.
         </p>
@@ -494,10 +494,10 @@ export function PublisherAgreementPage() {
         <p className="mb-3 leading-relaxed">
           a. Notices. Notices to Eclipse must be sent to{" "}
           <a
-            href="mailto:airegistry@eclispe-foundation.org"
+            href="mailto:airegistry@eclipse-foundation.org"
             className="text-primary hover:underline"
           >
-            airegistry@eclispe-foundation.org
+            airegistry@eclipse-foundation.org
           </a>
           . We will send notices to the contact address provided through your
           organization’s authorized AI Registry submission process. Written
