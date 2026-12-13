@@ -70,5 +70,9 @@
   {
     "id": "dnsdoctor",
     "repo": "https://github.com/eclipsefdn-ai-registry/ai-registry-dnsdoctor.git"
+  },
+  {
+    "id": "hermes-labs",
+    "repo": "https://github.com/eclipsefdn-ai-registry/ai-registry-hermes-labs.git"
   }
 ]
