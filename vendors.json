@@ -74,5 +74,9 @@
   {
     "id": "hermes-labs",
     "repo": "https://github.com/eclipsefdn-ai-registry/ai-registry-hermes-labs.git"
+  },
+  {
+    "id": "chenfeng-ai",
+    "repo": "https://github.com/eclipsefdn-ai-registry/ai-registry-chenfeng-ai.git"
   }
 ]
