@@ -653,7 +653,9 @@ export function readApprovalDir<T>(
   if (!existsSync(dir)) return { entries: [] };
 
   const entries: { file: string; data: T }[] = [];
-  for (const file of readdirSync(dir).filter((f) => f.endsWith(".json"))) {
+  for (const file of readdirSync(dir)
+    .filter((f) => f.endsWith(".json"))
+    .sort()) {
     let data: unknown;
     try {
       data = JSON.parse(readFileSync(join(dir, file), "utf-8"));
