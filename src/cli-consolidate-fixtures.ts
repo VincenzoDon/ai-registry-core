@@ -1,6 +1,6 @@
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, renameSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import {
   EXPECTED_DIR,
   consolidateFixtures,
@@ -10,7 +10,17 @@ import {
 const update = process.argv.includes("--update");
 
 if (update) {
-  await consolidateFixtures(EXPECTED_DIR);
+  // Built next to the snapshot, so it can be renamed into place, and only
+  // swapped in once the run succeeded: a failed one leaves the committed
+  // snapshot as it was.
+  const updatedDir = mkdtempSync(join(dirname(EXPECTED_DIR), ".expected-"));
+  try {
+    await consolidateFixtures(updatedDir);
+    rmSync(EXPECTED_DIR, { recursive: true, force: true });
+    renameSync(updatedDir, EXPECTED_DIR);
+  } finally {
+    rmSync(updatedDir, { recursive: true, force: true });
+  }
   console.log(`\nUpdated ${EXPECTED_DIR}`);
 } else {
   const actualDir = mkdtempSync(join(tmpdir(), "ai-registry-fixtures-out-"));

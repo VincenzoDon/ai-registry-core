@@ -702,7 +702,7 @@ function git(cwd: string, args: string[], env: NodeJS.ProcessEnv): string {
 
 function buildRepo(dir: string, steps: RepoStep[], env: NodeJS.ProcessEnv) {
   mkdirSync(dir, { recursive: true });
-  git(dir, ["init", "--quiet", "-b", "main"], env);
+  git(dir, ["init", "--quiet", "--object-format=sha1", "-b", "main"], env);
   let commits = 0;
   for (const step of steps) {
     if ("commit" in step) {
@@ -732,21 +732,20 @@ function localPath(hostsDir: string, url: string): string {
   return join(hostsDir, url.slice("https://".length));
 }
 
-// Environment variables that would make a run depend on the machine: a token
-// that changes the clone URL (and so the insteadOf match), local vendor
-// checkouts, GitHub annotations, and the user's git configuration.
-const ISOLATED_ENV = [
-  "GH_TOKEN",
-  "LOCAL_VENDORS_DIR",
-  "GITHUB_ACTIONS",
-  "GIT_CONFIG_GLOBAL",
-  "GIT_CONFIG_NOSYSTEM",
-  "GIT_TERMINAL_PROMPT",
-  "GIT_AUTHOR_NAME",
-  "GIT_AUTHOR_EMAIL",
-  "GIT_COMMITTER_NAME",
-  "GIT_COMMITTER_EMAIL",
-] as const;
+// Environment variables that would make a run depend on the machine, or
+// reach outside it: a token that changes the clone URL (and so the insteadOf
+// match), local vendor checkouts, GitHub annotations, and every GIT_*
+// variable. Those include the caller's repository (GIT_DIR, GIT_INDEX_FILE,
+// GIT_WORK_TREE, set for a hook or `rebase --exec`), which the fixture
+// commits would otherwise land in, and configuration (GIT_CONFIG_COUNT,
+// GIT_DEFAULT_HASH) that changes the hashes the snapshot records.
+function isolatedEnvNames(): string[] {
+  return Object.keys(process.env).filter(
+    (name) =>
+      name.startsWith("GIT_") ||
+      ["GH_TOKEN", "LOCAL_VENDORS_DIR", "GITHUB_ACTIONS"].includes(name),
+  );
+}
 
 /**
  * Builds the fixture world in a temporary directory and consolidates it into
@@ -765,10 +764,10 @@ export async function consolidateFixtures(outputDir: string): Promise<void> {
   );
 
   const savedEnv = Object.fromEntries(
-    ISOLATED_ENV.map((name) => [name, process.env[name]]),
+    isolatedEnvNames().map((name) => [name, process.env[name]]),
   );
   const savedFetch = globalThis.fetch;
-  for (const name of ISOLATED_ENV) delete process.env[name];
+  for (const name of Object.keys(savedEnv)) delete process.env[name];
   process.env.GIT_CONFIG_GLOBAL = gitConfig;
   process.env.GIT_CONFIG_NOSYSTEM = "1";
   process.env.GIT_TERMINAL_PROMPT = "0";
@@ -804,10 +803,8 @@ export async function consolidateFixtures(outputDir: string): Promise<void> {
     });
   } finally {
     globalThis.fetch = savedFetch;
-    for (const [name, value] of Object.entries(savedEnv)) {
-      if (value === undefined) delete process.env[name];
-      else process.env[name] = value;
-    }
+    for (const name of isolatedEnvNames()) delete process.env[name];
+    Object.assign(process.env, savedEnv);
     rmSync(workDir, { recursive: true, force: true });
   }
 }

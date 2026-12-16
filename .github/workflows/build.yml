@@ -48,7 +48,7 @@ jobs:
         run: |
           git fetch --no-tags --depth=1 origin "$BASE_SHA"
           if git diff --quiet "$BASE_SHA" HEAD -- "$SNAPSHOT"; then
-            echo "This PR doesn't change the consolidation output." >> "$GITHUB_STEP_SUMMARY"
+            echo "No changes in the consolidation snapshot." >> "$GITHUB_STEP_SUMMARY"
             exit 0
           fi
           echo "::notice title=Consolidation output changes::This PR changes what consolidation publishes. Review the changes to $SNAPSHOT and the PR description's Consolidation output changes section."
