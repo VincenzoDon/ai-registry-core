@@ -52,7 +52,8 @@ reference.
 1. **Gather organization metadata**: `id` (lowercase, alphanumeric, hyphens), `name`,
    `description`, `website`, `color`, and optionally `tools`. See "`organization.json`" below.
 2. **Gather artifact sources** — which Agent Skill/MCP server/Agent Plugin/A2A agent repos (and
-   paths within them) to approve.
+   paths within them) to approve. Skip this for an organization that asked to join: it adds its own
+   approvals (see Step 0).
    - **Direct**: the user tells you, or you read the organization's own repo structure (e.g. a
      `skills/` directory of `SKILL.md` folders) to find them. The source is already known and
      self-declared, so there's no need to search the wider web.
@@ -61,7 +62,7 @@ reference.
      verify official vs. community, how to resolve MCP servers, and how to scope conservatively.
      Don't skip the verification phase to get to scaffolding faster; a wrong "official" claim is
      worse than a missing artifact.
-3. **Scaffold the repo and generate approval files** — the rest of this file.
+3. **Scaffold the repo, and generate approval files if step 2 applied** — the rest of this file.
 4. **Validate and commit locally only** — see "Validate" and "Commit".
 5. **Wire up trust, if asked** — see "Trust relationships".
 6. **Publish the organization** — see "Publishing the organization", which starts with a stop to
