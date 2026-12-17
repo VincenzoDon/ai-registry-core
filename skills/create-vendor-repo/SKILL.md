@@ -5,10 +5,10 @@ description: >
   organization that is participating itself and self-approving its own artifacts (Agent Skills, MCP
   servers, Agent Plugins, A2A agents), or **inferred**, for pre-seeding a vendor that hasn't joined
   yet from public research, with a disclaimer. Use this when onboarding any new organization — e.g.
-  "create a vendor repo for Acme Corp", "onboard our own project as a vendor", "add Atlassian as an
-  inferred vendor", "do the same research for GitHub". Also covers turning an inferred organization
+  "create a vendor repo for Acme Corp", "onboard our own project as a vendor", "add Example Corp as an
+  inferred vendor", "do the same research for another vendor". Also covers turning an inferred organization
   into a participating one when the vendor joins.
-argument-hint: '<vendor-id-or-name> [direct|inferred] — e.g. "ai-registry" direct, "github" inferred'
+argument-hint: '<vendor-id-or-name> [direct|inferred] — e.g. "ai-registry" direct, "example-corp" inferred'
 ---
 
 # AI Registry — Vendor Repo Generator
@@ -21,13 +21,13 @@ content comes from, and that is the **mode**.
 
 **Direct** — the organization is participating itself, self-declaring its identity and
 self-approving its own artifacts. Once its request is vetted, what it tells you is authoritative,
-so there is no research phase. `ai-registry-eclipsesource`, `ai-registry-mosaico`, and `ai-registry-theia` are
-existing examples.
+so there is no research phase. `ai-registry-eclipsesource` and `ai-registry-theia` are existing
+examples.
 
 **Inferred** — the AI Registry project maintains the repo, not the vendor, pre-seeding the registry
 with artifacts the vendor published through official public channels, with a disclaimer that the
-vendor hasn't endorsed the listing. `ai-registry-google`, `ai-registry-anthropic`, and
-`ai-registry-jetbrains` are existing examples.
+vendor hasn't endorsed the listing. Any organization repo whose `organization.json` has
+`"inferred": true` is an example.
 
 An external organization usually asks to join by opening an issue on `ai-registry-core` with the
 "Request an organization" form (`.github/ISSUE_TEMPLATE/3-organization-request.yml`), which asks for
@@ -37,7 +37,7 @@ approvals when the organization asks you to, or for our own projects.
 
 Infer the mode from the request. The user asking on the organization's behalf ("our project", "we
 publish", "set up a repo for us"), or naming artifact sources directly, means direct. The user
-asking about a third party they don't speak for ("add Atlassian", "do the same research for X")
+asking about a third party they don't speak for ("add Example Corp", "do the same research for X")
 means inferred. If it's genuinely ambiguous, ask the user — the disclaimer and the
 whole verification phase hang on this, so don't guess quietly.
 
@@ -158,8 +158,8 @@ solely on information published through the organisation's official public chann
 organisation has not endorsed, approved or validated this listing, and is not necessarily
 participating in the AI Registry."`
 - **Direct**: omit `inferred` entirely (schema defaults to `false`) and use a plain, factual
-  description of the organization/project itself — see `ai-registry-mosaico/organization.json` for
-  the shape. For an organization that joined through an issue, prefill description and color from
+  description of the organization/project itself — see `ai-registry-eclipsesource/organization.json`
+  for the shape. For an organization that joined through an issue, prefill description and color from
   its website (the homepage's `description` meta tag works well) and ask it to review both before
   it is registered; see "Publishing the organization".
 
@@ -234,7 +234,7 @@ jobs:
 ## `LICENSE`
 
 Copy the Eclipse Public License v2.0 text verbatim from any existing vendor repo (e.g.
-`ai-registry-google/LICENSE`).
+`ai-registry-eclipsesource/LICENSE`).
 
 ## `README.md`
 
@@ -249,14 +249,14 @@ See the [Organization Guide](https://github.com/eclipsefdn-ai-registry/ai-regist
 ```
 
 - **Inferred**: lead with a blockquote disclaimer that this is an AI-Registry-maintained, not
-  vendor-maintained, repo (see `ai-registry-jetbrains/README.md`), then a "What this repo contains"
+  vendor-maintained, repo (see any inferred organization's README), then a "What this repo contains"
   section naming each source repo/product per artifact type and _why_ it qualified — including
   anything considered and rejected.
 - **Direct**: keep it minimal: one paragraph naming who maintains the repo, then the
   "Documentation" section above. Don't explain approval files, directories, skills or validation
   in the vendor README: the Organization Guide is the single place for that, and copies in vendor
   repos go stale (the older vendor READMEs still say "one file per artifact"). If something is
-  missing from the guide, add it there. See `ai-registry-wever-labs/README.md`.
+  missing from the guide, add it there.
 
 ## Approval files
 
@@ -266,8 +266,8 @@ they all live under one vendor's `skills/` directory. Follow `create-skill-appro
 `create-mcp-approval`/`create-plugin-approval`'s ID and naming-convention rules exactly
 (reverse-domain ID, `/` → `--` in the filename). A2A agents, marketplace files and sandbox extensions have their own skills
 (`create-agent-approval`, `create-marketplace-approval`, `create-sandbox-extension-approval`). Approvals surfaced purely through a `trusts` relationship (see below) never need
-`installConfigs` — see `ai-registry-google/skills/*.json` and `ai-registry-anthropic/skills/*.json`,
-which carry none, relying entirely on the trusting org's own tool configuration.
+`installConfigs`: inferred organizations' approvals carry none, relying entirely on the trusting
+org's own tool configuration.
 
 ## Validate
 
@@ -293,9 +293,8 @@ Keep messages plain and factual, matching every existing vendor repo's commit hi
 ## Trust relationships
 
 A new vendor repo — either mode — is often something existing vendors want to delegate trust to
-(see the `trusts` field in `schemas/organization.schema.json`). `ai-registry-theia` trusts
-`anthropic`, `openai`, `aws` and `google` (all inferred) plus `eclipsesource` and `ai-registry`
-(both direct), so don't treat this as a direct-mode-only step.
+(see the `trusts` field in `schemas/organization.schema.json`). `ai-registry-theia` trusts both
+inferred and direct organizations, so don't treat this as a direct-mode-only step.
 
 Only do this when the user asks for it. For each vendor repo that should trust the new org:
 
