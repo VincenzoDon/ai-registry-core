@@ -30,7 +30,9 @@ vendor hasn't endorsed the listing. Any organization repo whose `organization.js
 `"inferred": true` is an example.
 
 An external organization usually asks to join by opening an issue on `ai-registry-core` with the
-"Request an organization" form (`.github/ISSUE_TEMPLATE/3-organization-request.yml`), which asks for
+"Request an organization" form
+(https://github.com/eclipsefdn-ai-registry/ai-registry-core/issues/new?template=3-organization-request.yml,
+defined in `.github/ISSUE_TEMPLATE/3-organization-request.yml`), which asks for
 everything the vetting needs. A direct organization that asked to join this way maintains its own
 repo: scaffold it **without approvals** and let the organization add them. Only prefill
 approvals when the organization asks you to, or for our own projects.
