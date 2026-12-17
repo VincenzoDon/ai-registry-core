@@ -20,8 +20,8 @@ content comes from, and that is the **mode**.
 ## Step 0 — Pick the mode
 
 **Direct** — the organization is participating itself, self-declaring its identity and
-self-approving its own artifacts. What it tells you is authoritative, so there is no research or
-verification phase. `ai-registry-eclipsesource`, `ai-registry-mosaico`, and `ai-registry-theia` are
+self-approving its own artifacts. Once its request is vetted, what it tells you is authoritative,
+so there is no research phase. `ai-registry-eclipsesource`, `ai-registry-mosaico`, and `ai-registry-theia` are
 existing examples.
 
 **Inferred** — the AI Registry project maintains the repo, not the vendor, pre-seeding the registry
@@ -29,8 +29,10 @@ with artifacts the vendor published through official public channels, with a dis
 vendor hasn't endorsed the listing. `ai-registry-google`, `ai-registry-anthropic`, and
 `ai-registry-jetbrains` are existing examples.
 
-A direct organization that asked to join through an issue maintains
-its own repo: scaffold it **without approvals** and let the organization add them. Only prefill
+An external organization usually asks to join by opening an issue on `ai-registry-core` with the
+"Request an organization" form (`.github/ISSUE_TEMPLATE/3-organization-request.yml`), which asks for
+everything the vetting needs. A direct organization that asked to join this way maintains its own
+repo: scaffold it **without approvals** and let the organization add them. Only prefill
 approvals when the organization asks you to, or for our own projects.
 
 Infer the mode from the request. The user asking on the organization's behalf ("our project", "we
@@ -356,3 +358,42 @@ Where you can't, ask the user to do the step: say what its result must be and ho
 hand, as a ready-to-run command or as the steps in the web interface. Before posting anything or changing anything outside
 the local repository, show the user what you'll do and wait for their go. Check each result before
 moving on, and keep the order of the steps.
+
+## Replies on the request issue
+
+Keep replies short and friendly, and adjust them to the case. Replace the placeholders.
+
+**Missing information** (before the internal +1, the only kind of comment allowed):
+
+> Thanks for the request! Before we can forward it, we need <what is missing, e.g. "the GitHub
+> handles of the maintainers and confirmation that they have signed the
+> [Eclipse Contributor Agreement](https://www.eclipse.org/legal/eca/)", or "a link from <website>
+> to your GitHub account or organization">. Please comment here once that's done.
+
+**Approved** (after creating the repository, inviting the maintainers and opening the draft
+registration pull request):
+
+> Thanks @<maintainer>, your request has been approved. Welcome!
+>
+> Your organization repository is ready: https://github.com/eclipsefdn-ai-registry/ai-registry-<id>.
+> You've been invited with write access; please accept the invitation here within the next 7 days:
+> https://github.com/eclipsefdn-ai-registry/ai-registry-<id>/invitations
+>
+> Next steps:
+>
+> 1. **Review your organization info** in `organization.json`. We prefilled the description and the
+>    color; please adjust both to what you'd like to show on your organization page.
+> 2. **Add your approvals** as JSON files, e.g. your MCP servers in `mcp/`. One file can cover
+>    several artifacts. The [Organization Guide](https://github.com/eclipsefdn-ai-registry/ai-registry-core#organization-guide)
+>    explains how, and links to agent skills that generate these files for you.
+>
+> Every change goes through a pull request, which validates your files automatically; you can merge
+> it yourself once the check is green.
+>
+> Once your organization info is updated, just comment here. We'll then register your repository in
+> the registry (<registration pull request>), and <name> will appear on https://ai.open-vsx.org.
+
+**Live** (after the registration is merged and the organization page is up):
+
+> <name> is now live as a participating organization: https://ai.open-vsx.org/orgs/<id> 🎉 Thanks
+> for the quick setup! Closing this issue. If anything comes up, feel free to open a new one.
