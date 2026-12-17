@@ -49,7 +49,8 @@ reference.
 1. The organization opens a request with the form on `ai-registry-core`.
 2. Vet the request (see "Vetting a request"). If something is missing, ask on the request issue and
    wait.
-3. Open the internal approval issue with what you checked, and wait for the +1.
+3. Open the internal approval issue from the "AI Registry organization request" issue template,
+   fill in what you checked, and wait for the +1.
 4. Create the organization's repository without approvals, invite its maintainers, and open the
    registration in `vendors.json` as a draft pull request. The organization isn't listed yet.
 5. The organization reviews its info, adds its approvals and confirms on the request issue.
@@ -61,7 +62,7 @@ The workflow below has the details. The steps from 4 on are in "Publishing the o
 
 0. **Direct, requested by an external organization: check the request first.** See "Vetting a
    request". Onboarding needs an internal +1 from the Eclipse Foundation, tracked in an internal
-   approval issue opened from its template; don't create anything public before that.
+   approval issue opened from the "AI Registry organization request" issue template; don't create anything public before that.
 1. **Gather organization metadata**: `id` (lowercase, alphanumeric, hyphens), `name`,
    `description`, `website`, `color`, and optionally `tools`. See "`organization.json`" below.
 2. **Gather artifact sources** — which Agent Skill/MCP server/Agent Plugin/A2A agent repos (and
