@@ -275,8 +275,7 @@ git add -A
 git commit -m "<plain, factual message describing the actual content>"
 ```
 
-Keep messages plain and factual, matching every existing vendor repo's commit history — no AI
-attribution or co-author trailer.
+Keep messages plain and factual, matching every existing vendor repo's commit history.
 
 ## Trust relationships
 
@@ -296,7 +295,7 @@ Only do this when the user asks for it. For each vendor repo that should trust t
 - If a direct approval file for this org's content already exists in the trusting vendor's own
   `skills/`/`mcp/`/`plugins/`/`agents/` directory (predating the new vendor repo), remove it as
   part of the same commit — the new `trusts` entry supersedes it.
-- Commit locally only, same plain/factual/no-AI-attribution convention as everywhere else. Never
+- Commit locally only, same plain, factual messages as everywhere else. Never
   push someone else's vendor repo without being asked to.
 
 ## Turning an inferred organization into a participating one
