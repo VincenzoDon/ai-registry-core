@@ -36,7 +36,7 @@ approvals when the organization asks you to, or for our own projects.
 Infer the mode from the request. The user asking on the organization's behalf ("our project", "we
 publish", "set up a repo for us"), or naming artifact sources directly, means direct. The user
 asking about a third party they don't speak for ("add Atlassian", "do the same research for X")
-means inferred. If it's genuinely ambiguous, ask with `AskUserQuestion` — the disclaimer and the
+means inferred. If it's genuinely ambiguous, ask the user — the disclaimer and the
 whole verification phase hang on this, so don't guess quietly.
 
 Read one existing repo of the chosen mode end-to-end before starting if you want a concrete
@@ -45,8 +45,8 @@ reference.
 ## Workflow
 
 0. **Direct, requested by an external organization: check the request first.** See "Vetting a
-   request". Onboarding needs an internal +1 from the Eclipse Foundation, tracked in a GitLab
-   issue; don't create anything public before that.
+   request". Onboarding needs an internal +1 from the Eclipse Foundation, tracked in an internal
+   approval issue opened from its template; don't create anything public before that.
 1. **Gather organization metadata**: `id` (lowercase, alphanumeric, hyphens), `name`,
    `description`, `website`, `color`, and optionally `tools`. See "`organization.json`" below.
 2. **Gather artifact sources** — which Agent Skill/MCP server/Agent Plugin/A2A agent repos (and
@@ -62,30 +62,41 @@ reference.
 3. **Scaffold the repo and generate approval files** — the rest of this file.
 4. **Validate and commit locally only** — see "Validate" and "Commit".
 5. **Wire up trust, if asked** — see "Trust relationships".
-6. **Stop** — see "What NOT to do automatically", and tell the user what's left, in the order given
-   there: the order matters.
+6. **Publish the organization** — see "Publishing the organization", which starts with a stop to
+   confirm with the user. The order of its steps matters.
 
 ## Vetting a request
 
 Onboarding verifies the organization, not its artifacts: whether an artifact is any good stays the
 responsibility of the organizations that approve it. Before asking for the internal +1, establish
 that the requester controls the identity they claim and may act for it, and record what you
-checked, the evidence, and the outcome in the GitLab issue. Check in this order, and stop at the
-first one that holds:
+checked, the evidence, and the outcome in the internal approval issue. Check in this order, and
+stop at the first one that holds:
 
 1. The requester is a public member of a verified GitHub organization for the organization's
-   domain. GitHub verifies the domain before showing the badge (`gh api orgs/<org>` shows
-   `is_verified`).
+   domain. GitHub verifies the domain before showing the badge (`is_verified` on the
+   organization).
 2. The organization's website links to the requester's GitHub account or organization, and the
-   account links back to the website.
+   account links back to the website. A link that only the domain's owner can place counts too, even
+   if it isn't visible on the page: e.g. the `sameAs` of the site's schema.org `Organization`
+   metadata, or an `llms.txt` served from the domain.
 3. MCP servers in the official MCP Registry under the organization's domain namespace (e.g.
    `com.example/*`), whose `repository` points at the requester's GitHub account. Publishing there
-   needs a DNS TXT record `v=MCPv1; …` on the domain (`dig +short TXT example.com`). Not every
-   organization publishes MCP servers, so this is never a prerequisite.
+   needs a DNS TXT record `v=MCPv1; …` on the domain, or the same value served at
+   `/.well-known/mcp-registry-auth`. Not every organization publishes MCP servers, so this is never
+   a prerequisite.
 4. Other credible evidence, or the organization is known to us or to the Eclipse Foundation.
 
-If none holds, ask the requester on the request issue for one of the first three, and don't forward
-the request until it's in place. Escalate to the Eclipse Foundation in the GitLab issue when
+The maintainers named in the request must also have signed the Eclipse Contributor Agreement. The
+checkbox in the request form isn't enough: confirm it with Eclipse's public account API
+(`https://api.eclipse.org/github/profile/<github-handle>`, or `https://api.eclipse.org/account/profile/<eclipse-username>`
+when the account isn't linked to GitHub, shows `eca.signed`). A signature can take an hour or so to
+show up there.
+
+If none holds, or the ECA or other required information is missing, ask the requester on the
+request issue, and don't forward the request until it's in place. Before the internal +1, comment
+on the request issue only to ask for missing information, never to say how the review is going.
+Escalate to the Eclipse Foundation in the internal approval issue when
 something about identity, misrepresentation or compliance is unclear, and note anything sensitive in
 what they want to approve (e.g. payments) so the decision is made consciously.
 
@@ -302,37 +313,47 @@ When an inferred vendor joins, keep its repo instead of creating a new one:
 - Organizations that trust the inferred vendor keep trusting it, so they follow the vendor's own
   approvals from then on.
 
-## What NOT to do automatically
+## Publishing the organization
 
-Stop after the local commit. Do not:
+**Stop here and confirm with the user before continuing.** Everything from here on is visible
+outside: the repository is public, the maintainers are invited, and merging the registration lists
+the organization on the site. For an organization that asked to join, the internal +1 must be given
+first.
 
-- Push to the remote — the GitHub repo (`eclipsefdn-ai-registry/ai-registry-<id>`) needs to exist
-  first, and creating it / pushing to it is the user's call.
-- Add the vendor to `vendors.json` in `ai-registry-core` and push _that_ — registering the vendor
-  makes the shared consolidation pipeline start cloning a repo that may not exist yet, and pushing
-  the core repo's `main` branch is a shared-state action regardless.
+Two things never happen early: pushing before the GitHub repository exists, and merging the
+`vendors.json` registration before the organization has confirmed (registering makes the shared
+consolidation start cloning the repository, and lists the organization).
 
-Tell the user explicitly what's left, in this order:
-
-1. Create `eclipsefdn-ai-registry/ai-registry-<id>` on GitHub.
-2. `git push -u origin main` from the new repo. **Before** the ruleset in step 3: the ruleset
-   enforces the `validate` check on branch creation too, so it would block the initial push.
-3. Add the branch ruleset, copied from an existing vendor repo so all of them stay alike:
-   `gh api repos/eclipsefdn-ai-registry/ai-registry-<existing-id>/rulesets/<ruleset-id>` gives the definition
-   (pull request required with 0 approvals and resolved review threads, squash-only, required
-   `validate` check from GitHub Actions with the branch up to date, no force pushes or deletion, no
-   bypass). Strip the read-only fields and `POST` it to the new repo's `rulesets`.
-4. Check that the new repo receives the organization secret `CORE_REGISTRY_DISPATCH_TOKEN` (it may
-   be limited to selected repositories). Without it, CI warns "CORE_REGISTRY_DISPATCH_TOKEN not
-   set" and a push to `main` doesn't trigger consolidation.
-5. Invite the organization's maintainers with write access. GitHub invitations expire after 7 days:
-   say so in the reply, and check later that they were accepted (`gh api
-repos/<repo>/invitations` lists pending and expired ones).
-6. Open a pull request on `ai-registry-core` that adds
+1. The repository `eclipsefdn-ai-registry/ai-registry-<id>` exists on GitHub, public, described as
+   "AI Registry vendor repository for <name>".
+2. The local `main` is pushed. **Before** the ruleset in step 3: the ruleset enforces the `validate`
+   check on branch creation too, so it would block the initial push.
+3. The repository has the same branch ruleset as an existing organization repository, so all of them
+   stay alike: pull request required with 0 approvals and resolved review threads, squash-only,
+   required `validate` check from GitHub Actions with the branch up to date, no force pushes or
+   deletion, no bypass. Copying an existing ruleset's definition is the easiest way.
+4. The repository receives the organization secret `CORE_REGISTRY_DISPATCH_TOKEN` (it may be limited
+   to selected repositories). Without it, CI warns "CORE_REGISTRY_DISPATCH_TOKEN not set" and a push
+   to `main` doesn't trigger consolidation.
+5. The organization's maintainers are invited with write access. GitHub invitations expire after
+   7 days: say so in the reply, and check later that they were accepted.
+6. A pull request on `ai-registry-core` adds
    `{ "id": "<id>", "repo": "https://github.com/eclipsefdn-ai-registry/ai-registry-<id>.git" }` to
-   `vendors.json`. For an organization that joined through an issue, open it as a **draft** and
-   don't merge it until the organization has reviewed its `organization.json` and confirmed in its
-   request issue: merging lists the organization on the site.
-7. Reply on the request issue: where the repo is, accepting the invitation, reviewing
-   `organization.json`, adding approvals (pointing to the Organization Guide and the skills, and
-   that a file can cover more than one artifact), and to confirm there when done. Close the internal GitLab issue.
+   `vendors.json`. For an organization that joined through an issue, open it as a **draft**.
+7. A reply on the request issue says where the repository is, asks to accept the invitation, to
+   review `organization.json` and to add approvals (pointing to the Organization Guide and the
+   skills, and that a file can cover more than one artifact), and to confirm there when done. If a
+   maintainer's Eclipse account isn't linked to their GitHub account, mention that the ECA check on
+   their pull requests needs that link, or commits made with the Eclipse account's email address.
+8. Once the organization has confirmed: validate its repository, take the pull request out of draft
+   and have it reviewed, bring it up to date with `main` (registration pull requests conflict in
+   `vendors.json` whenever another one is merged first: keep both entries), and merge it.
+9. Once the organization is live at `https://ai.open-vsx.org/orgs/<id>` (a few minutes after the
+   merge), say so on the request issue and close it, and close the internal approval issue.
+
+## How to work
+
+Carry out the steps with the tools available to you, as far as they and your permissions allow.
+Where you can't, ask the user to do the step and say exactly what its result must be. Confirm with
+the user before anything that changes something outside the local repository, and check each
+result before moving on. Keep the order of the steps.
