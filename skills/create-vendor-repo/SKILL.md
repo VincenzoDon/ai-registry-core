@@ -33,7 +33,7 @@ An external organization usually asks to join by opening an issue on `ai-registr
 "Request an organization" form
 (https://github.com/eclipsefdn-ai-registry/ai-registry-core/issues/new?template=3-organization-request.yml,
 defined in `.github/ISSUE_TEMPLATE/3-organization-request.yml`), which asks for
-everything the vetting needs. A direct organization that asked to join this way maintains its own
+everything the vetting needs. A request through the form is always direct. A direct organization that asked to join this way maintains its own
 repo: scaffold it **without approvals** and let the organization add them. Only prefill
 approvals when the organization asks you to, or for our own projects.
 
@@ -351,7 +351,8 @@ consolidation start cloning the repository, and lists the organization).
    to selected repositories). Without it, CI warns "CORE_REGISTRY_DISPATCH_TOKEN not set" and a push
    to `main` doesn't trigger consolidation.
 5. The organization's maintainers are invited with write access. GitHub invitations expire after
-   7 days: say so in the reply, and check later that they were accepted.
+   7 days: say so in the reply, check after about a week that they were accepted, and invite again
+   if one has expired.
 6. A pull request on `ai-registry-core` adds
    `{ "id": "<id>", "repo": "https://github.com/eclipsefdn-ai-registry/ai-registry-<id>.git" }` to
    `vendors.json`. For an organization that joined through an issue, open it as a **draft**.
@@ -362,7 +363,7 @@ consolidation start cloning the repository, and lists the organization).
    maintainer's Eclipse account isn't linked to their GitHub account, mention that the ECA check on
    their pull requests needs that link, or commits made with the Eclipse account's email address.
 8. Once the organization has confirmed: validate its repository, take the pull request out of draft
-   and have it reviewed, bring it up to date with `main` (registration pull requests conflict in
+   and have it reviewed by another maintainer of `ai-registry-core`, bring it up to date with `main` (registration pull requests conflict in
    `vendors.json` whenever another one is merged first: keep both entries), and merge it.
 9. Once the organization is live at `https://ai.open-vsx.org/orgs/<id>` (a few minutes after the
    merge), say so on the request issue and close it, and close the internal approval issue.
