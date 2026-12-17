@@ -44,6 +44,19 @@ whole verification phase hang on this, so don't guess quietly.
 Read one existing repo of the chosen mode end-to-end before starting if you want a concrete
 reference.
 
+## An organization's request at a glance
+
+1. The organization opens a request with the form on `ai-registry-core`.
+2. Vet the request (see "Vetting a request"). If something is missing, ask on the request issue and
+   wait.
+3. Open the internal approval issue with what you checked, and wait for the +1.
+4. Create the organization's repository without approvals, invite its maintainers, and open the
+   registration in `vendors.json` as a draft pull request. The organization isn't listed yet.
+5. The organization reviews its info, adds its approvals and confirms on the request issue.
+6. Merge the registration. Once the organization is live, close the request and the internal issue.
+
+The workflow below has the details. The steps from 4 on are in "Publishing the organization".
+
 ## Workflow
 
 0. **Direct, requested by an external organization: check the request first.** See "Vetting a
@@ -96,7 +109,7 @@ checkbox in the request form isn't enough: confirm it with Eclipse's public acco
 when the account isn't linked to GitHub, shows `eca.signed`). A signature can take an hour or so to
 show up there.
 
-If none holds, or the ECA or other required information is missing, ask the requester on the
+If none of the checks above holds, or the ECA or other required information is missing, ask the requester on the
 request issue, and don't forward the request until it's in place. Before the internal +1, comment
 on the request issue only to ask for missing information, never to say how the review is going.
 Raise anything unclear in the internal approval issue, so the Eclipse Foundation decides it.
@@ -148,7 +161,7 @@ participating in the AI Registry."`
   description of the organization/project itself — see `ai-registry-mosaico/organization.json` for
   the shape. For an organization that joined through an issue, prefill description and color from
   its website (the homepage's `description` meta tag works well) and ask it to review both before
-  it is registered; see "What NOT to do automatically".
+  it is registered; see "Publishing the organization".
 
 ## `package.json`
 
@@ -342,7 +355,8 @@ consolidation start cloning the repository, and lists the organization).
    `vendors.json`. For an organization that joined through an issue, open it as a **draft**.
 7. A reply on the request issue says where the repository is, asks to accept the invitation, to
    review `organization.json` and to add approvals (pointing to the Organization Guide and the
-   skills, and that a file can cover more than one artifact), and to confirm there when done. If a
+   skills, and that a file can cover more than one artifact), and to confirm there when done (see
+   "Replies on the request issue"). If a
    maintainer's Eclipse account isn't linked to their GitHub account, mention that the ECA check on
    their pull requests needs that link, or commits made with the Eclipse account's email address.
 8. Once the organization has confirmed: validate its repository, take the pull request out of draft
@@ -355,9 +369,9 @@ consolidation start cloning the repository, and lists the organization).
 
 Carry out the steps with the tools available to you, as far as they and your permissions allow.
 Where you can't, ask the user to do the step: say what its result must be and how to get there by
-hand, as a ready-to-run command or as the steps in the web interface. Before posting anything or changing anything outside
-the local repository, show the user what you'll do and wait for their go. Check each result before
-moving on, and keep the order of the steps.
+hand, as a ready-to-run command or as the steps in the web interface. Before posting anything or
+changing anything outside the local repository, show the user what you'll do and wait for their go.
+Check each result before moving on, and keep the order of the steps.
 
 ## Replies on the request issue
 
