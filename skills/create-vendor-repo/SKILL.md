@@ -96,9 +96,7 @@ show up there.
 If none holds, or the ECA or other required information is missing, ask the requester on the
 request issue, and don't forward the request until it's in place. Before the internal +1, comment
 on the request issue only to ask for missing information, never to say how the review is going.
-Escalate to the Eclipse Foundation in the internal approval issue when
-something about identity, misrepresentation or compliance is unclear, and note anything sensitive in
-what they want to approve (e.g. payments) so the decision is made consciously.
+Raise anything unclear in the internal approval issue, so the Eclipse Foundation decides it.
 
 Account age, stars, forks or project maturity are not criteria: new projects are welcome. They can
 justify a closer look, nothing more.
@@ -354,6 +352,7 @@ consolidation start cloning the repository, and lists the organization).
 ## How to work
 
 Carry out the steps with the tools available to you, as far as they and your permissions allow.
-Where you can't, ask the user to do the step and say exactly what its result must be. Confirm with
-the user before anything that changes something outside the local repository, and check each
-result before moving on. Keep the order of the steps.
+Where you can't, ask the user to do the step: say what its result must be and how to get there by
+hand, as a ready-to-run command or as the steps in the web interface. Before posting anything or changing anything outside
+the local repository, show the user what you'll do and wait for their go. Check each result before
+moving on, and keep the order of the steps.
