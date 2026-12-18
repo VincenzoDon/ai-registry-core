@@ -512,4 +512,35 @@ describe("renderApmPolicy", () => {
     );
     assert.deepEqual(parse(text), policy);
   });
+
+  // PyYAML, which APM reads the file with, ends a comment at these too.
+  it("flattens the line breaks only YAML 1.1 knows", () => {
+    for (const lineBreak of ["\x85", "\u2028", "\u2029", "\r"]) {
+      const text = renderApmPolicy(
+        policy,
+        { id: "x", name: `A${lineBreak}enforcement: off` },
+        GENERATED_AT,
+      );
+      assert.ok(text.includes("# APM policy for A enforcement: off,"));
+      assert.doesNotMatch(text, /[\r\x85\u2028\u2029]/);
+    }
+  });
+
+  it("names the site the build is served at, for a build that isn't production's", () => {
+    const preview = "https://example.github.io/ai-registry-core";
+    const plugins = [plugin()];
+    const built = buildApmPolicy(
+      ORG,
+      entries({ plugins }),
+      buildOrgMarketplace(plugins, ORG),
+      preview,
+    )!;
+    assert.deepEqual(built.marketplace.allow, [
+      "example.github.io/ai-registry-core/api/v1/orgs/theia/marketplace.json",
+    ]);
+    assert.match(
+      renderApmPolicy(built, ORG, GENERATED_AT, preview),
+      /apm install --policy https:\/\/example\.github\.io\/ai-registry-core\/api\/v1\/orgs\/theia\/apm-policy\.yml/,
+    );
+  });
 });

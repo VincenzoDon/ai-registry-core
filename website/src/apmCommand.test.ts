@@ -68,6 +68,20 @@ describe("apmSkillCommand", () => {
     assert.equal(apmSkillCommand(skill({ commit: undefined })), undefined);
   });
 
+  // APM refuses `…/tree/<sha>/./skills/x`, and the policy's pattern has no
+  // `./` either.
+  it("drops a leading ./ from the path", () => {
+    assert.equal(
+      apmSkillCommand(skill({ path: "./skills/adr-create" })),
+      apmSkillCommand(skill({ path: "skills/adr-create" })),
+    );
+    assert.notEqual(
+      apmSkillCommand(skill({ path: "skills/adr-create" })),
+      undefined,
+    );
+    assert.equal(apmSkillCommand(skill({ path: "./" })), undefined);
+  });
+
   it("builds nothing for a commit that isn't a full SHA", () => {
     assert.equal(apmSkillCommand(skill({ commit: "44524aa" })), undefined);
   });

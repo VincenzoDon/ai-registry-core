@@ -1716,6 +1716,7 @@ function writeOutput(
   output: ConsolidatedOutput,
   generatedAt: string,
   outputDir: string,
+  siteUrl: string | undefined,
 ): void {
   mkdirSync(outputDir, { recursive: true });
 
@@ -1779,7 +1780,7 @@ function writeOutput(
     // Built from the marketplace just looked up, so the policy allows exactly
     // the entries that file lists. Undefined when it would allow nothing,
     // which orgs/<id>.json says too.
-    const apmPolicy = buildApmPolicy(org, output, marketplace);
+    const apmPolicy = buildApmPolicy(org, output, marketplace, siteUrl);
 
     write(resolve(orgsDir, `${org.id}.json`), {
       mcp: buildOrgEntryView(org.id, output.mcp),
@@ -1804,7 +1805,10 @@ function writeOutput(
       // YAML, so it can't go through `write`: the generation time is in its
       // header comment instead. See apm-policy-output.ts.
       const policyPath = resolve(orgDir, "apm-policy.yml");
-      writeFileSync(policyPath, renderApmPolicy(apmPolicy, org, generatedAt));
+      writeFileSync(
+        policyPath,
+        renderApmPolicy(apmPolicy, org, generatedAt, siteUrl),
+      );
       console.log(`Written: ${policyPath}`);
     }
   }
@@ -1846,12 +1850,17 @@ export interface ConsolidateOptions {
   vendorsFile?: string;
   outputDir?: string;
   generatedAt?: string;
+  // The base URL this build is served at, when that isn't production: the
+  // published APM policies name their marketplace file under it. See
+  // DEFAULT_SITE_URL in apm-policy-output.ts.
+  siteUrl?: string;
 }
 
 export async function main({
   vendorsFile = resolve(ROOT, "vendors.json"),
   outputDir = resolve(ROOT, "dist/api/v1"),
   generatedAt = new Date().toISOString(),
+  siteUrl,
 }: ConsolidateOptions = {}): Promise<void> {
   console.log("=== AI Registry Consolidation ===\n");
 
@@ -2075,5 +2084,5 @@ export async function main({
   output.sandboxFeatures.sort((a, b) =>
     a.sandboxExtensionId.localeCompare(b.sandboxExtensionId),
   );
-  writeOutput(output, generatedAt, outputDir);
+  writeOutput(output, generatedAt, outputDir, siteUrl);
 }

@@ -42,10 +42,6 @@ describe("apmSetup", () => {
         "    - { name: io.github.googlecloudplatform.spanner-plugin, marketplace: ai-registry-theia }",
       ].join("\n"),
     );
-    assert.equal(
-      setup?.examplePluginId,
-      "io.github.googlecloudplatform/spanner-plugin",
-    );
   });
 
   it("points both commands at the organization's policy", () => {
@@ -84,7 +80,10 @@ describe("apmSetup", () => {
       createIssue,
       spanner,
     ]);
-    assert.equal(setup?.examplePluginId, spanner.pluginId);
+    assert.match(
+      setup!.apmYml,
+      /\{ name: io\.github\.googlecloudplatform\.spanner-plugin, /,
+    );
     assert.equal(setup?.copilotTarget, true);
   });
 
@@ -92,7 +91,10 @@ describe("apmSetup", () => {
     const setup = apmSetup("https://ai.open-vsx.org", "theia", BOTH, [
       createIssue,
     ]);
-    assert.equal(setup?.examplePluginId, createIssue.pluginId);
+    assert.match(
+      setup!.apmYml,
+      /\{ name: com\.gitlab\.gitlab-org\.create-issue, /,
+    );
     assert.equal(setup?.copilotTarget, false);
     assert.doesNotMatch(setup!.apmYml, /targets/);
   });
@@ -115,7 +117,10 @@ describe("apmSetup", () => {
       { pluginId: "io.example/old-feed" },
       createIssue,
     ]);
-    assert.equal(setup?.examplePluginId, createIssue.pluginId);
+    assert.match(
+      setup!.apmYml,
+      /\{ name: com\.gitlab\.gitlab-org\.create-issue, /,
+    );
   });
 
   it("returns nothing when the marketplace lists none of the plugins", () => {

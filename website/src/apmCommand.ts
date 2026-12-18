@@ -23,7 +23,8 @@ const PLAIN_URL = /^[A-Za-z0-9._~:/-]+$/;
  *
  * The URL is built from `source.url` and `source.path` as written, since an
  * organization's APM policy (src/apm-policy-output.ts) lists the same two and
- * matches the path case-sensitively. No `--skill`: that install is identified
+ * matches the path case-sensitively. Only a leading `./` is dropped, as the
+ * policy's pattern drops it: APM refuses a folder URL that carries one. No `--skill`: that install is identified
  * by the whole repository, which a path-level policy blocks. No `--target`:
  * APM picks the tools the project is set up for, and the page says what to add
  * in a project that has none.
@@ -39,7 +40,8 @@ const PLAIN_URL = /^[A-Za-z0-9._~:/-]+$/;
 export function apmSkillCommand(
   skill: Pick<Skill, "source">,
 ): string | undefined {
-  const { path, commit } = skill.source;
+  const { commit } = skill.source;
+  const path = skill.source.path?.replace(/^(\.\/)+/, "");
   if (!commit || !FULL_SHA.test(commit)) return undefined;
   if (!path || path === "." || path.startsWith("/") || path.endsWith("/")) {
     return undefined;

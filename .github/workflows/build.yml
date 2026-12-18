@@ -65,10 +65,19 @@ jobs:
               done
           } >> "$GITHUB_STEP_SUMMARY"
 
+      - name: Setup Pages
+        if: github.event_name != 'pull_request'
+        id: pages
+        uses: actions/configure-pages@v6
+
       - name: Consolidate
         run: npm run consolidate
         env:
           GH_TOKEN: ${{ secrets.VENDOR_REPOS_READ_TOKEN }}
+          # The published APM policies allow the marketplace files under this
+          # URL, so the Pages preview's policies match the URLs its own pages
+          # show. Empty on a pull request, which keeps production's.
+          REGISTRY_SITE_URL: ${{ steps.pages.outputs.base_url }}
 
       # The ARD conformance tool, pinned to the spec commit the manifest is
       # built against (ARD v0.91). Errors fail the build; warnings don't, and
@@ -91,11 +100,6 @@ jobs:
           pip install jsonschema==4.26.0
           python .ard-spec/conformance/bin/conformance-test manifest dist/.well-known/ard.json > ard-conformance.log 2>&1 || { cat ard-conformance.log; exit 1; }
           tail -n 3 ard-conformance.log
-
-      - name: Setup Pages
-        if: github.event_name != 'pull_request'
-        id: pages
-        uses: actions/configure-pages@v6
 
       - name: Prepare website
         run: npm run website:prepare

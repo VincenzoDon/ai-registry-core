@@ -27,22 +27,16 @@ import { sanitizeUrl, safeCssColor } from "../sanitize";
 import { filterByNameDescId } from "../filterArtifacts";
 import { INFERRED_DISCLAIMER } from "../orgBadge";
 
-type Tab =
-  | "servers"
-  | "skills"
-  | "plugins"
-  | "agents"
-  | "sandbox-tools"
-  | "sandbox-features";
-
-const TABS: readonly Tab[] = [
+const TABS = [
   "servers",
   "skills",
   "plugins",
   "agents",
   "sandbox-tools",
   "sandbox-features",
-];
+] as const;
+
+type Tab = (typeof TABS)[number];
 
 const SEARCH_LABELS: Record<Tab, string> = {
   servers: "MCP servers",

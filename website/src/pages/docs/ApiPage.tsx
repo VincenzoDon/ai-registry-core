@@ -317,7 +317,10 @@ claude plugin marketplace add ${BASE_URL}api/v1/marketplace.json`}</CodeBlock>
           an unrecognised top-level key is a validation warning in it. Codex and
           Copilot read a marketplace out of a git repository rather than from a
           URL, so neither can add these. Nothing else in this API changes shape
-          for a tool, and these are the exception.
+          for a tool, with two exceptions: these files, and the{" "}
+          <InlineCode>orgs/&lt;org-id&gt;/apm-policy.yml</InlineCode> files,
+          which are YAML in APM's policy format and carry the generation time in
+          their header comment.
         </p>
       </DocsSection>
 

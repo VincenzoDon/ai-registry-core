@@ -69,7 +69,16 @@ export function UseWithApm({
         label=""
         className="mt-4"
         command={setup.policySourceCommand}
-        lead="Or set the policy once, in place of --policy on each command (APM 0.42.0 and later):"
+        lead={
+          <>
+            Or set the policy once (APM 0.42.0 and later). Where a project also
+            has a policy APM discovers from its git remote, this replaces it,
+            while <code>apm install --policy</code> adds to it.{" "}
+            <Link to="/docs/apm#setup" className="text-primary hover:underline">
+              How the two differ
+            </Link>
+          </>
+        }
       />
       <p className="mt-2 text-xs text-muted-foreground">
         APM then installs a plugin from this marketplace at the commit the
