@@ -86,5 +86,9 @@
   {
     "id": "grace1sec",
     "repo": "https://github.com/eclipsefdn-ai-registry/ai-registry-grace1sec.git"
+  },
+  {
+    "id": "tensorust",
+    "repo": "https://github.com/eclipsefdn-ai-registry/ai-registry-tensorust.git"
   }
 ]
