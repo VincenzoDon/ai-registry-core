@@ -10,7 +10,7 @@ import {
 import { execSync } from "node:child_process";
 import { resolve, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { lookupServer } from "./anthropic-registry.js";
+import { lookupServer, registryStatusWarning } from "./anthropic-registry.js";
 import { isGlobPattern, resolveSkillPaths } from "./skill-source.js";
 import { fetchAgentCard } from "./agent-source.js";
 import {
@@ -21,7 +21,11 @@ import type { GenericMcpConfig } from "./mcp-config-templates/types.js";
 import { groupCollidingServers, type KeyedServer } from "./server-key.js";
 // Type-only, so it is erased at runtime and creates no import cycle with
 // consolidate.ts (which imports this module).
-import type { InstallConfig, SandboxExtensionEntry } from "./consolidate.js";
+import type {
+  InstallConfig,
+  SandboxEntry,
+  SandboxExtensionApprovalData,
+} from "./consolidate.js";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 
@@ -129,11 +133,7 @@ export interface MarketplaceApprovalEntry {
   data: MarketplaceApprovalData;
 }
 
-export interface SandboxExtensionApprovalData {
-  sandboxExtensionId: string;
-  date: string;
-  source: { url: string; ref?: string };
-}
+export type { SandboxExtensionApprovalData };
 
 export interface SandboxExtensionApprovalEntry {
   file: string;
@@ -519,6 +519,24 @@ export function validateVendorData(
       continue;
     }
 
+    // Each literal path becomes <skillId>/<its last segment>, so two ending in
+    // the same folder name would publish one skill and drop the other. Globs
+    // only show what they expand to at consolidation, which settles a clash
+    // there (settleDuplicateIds).
+    if (Array.isArray(skill.source.path)) {
+      const names = skill.source.path
+        .filter((p) => !isGlobPattern(p))
+        .map((p) => p.split("/").pop()!);
+      const clash = names.find((name, i) => names.indexOf(name) !== i);
+      if (clash) {
+        result.valid = false;
+        result.errors.push(
+          `${file}: source.path lists more than one path ending in "${clash}", which would expand to the same skillId`,
+        );
+        continue;
+      }
+    }
+
     // Multi-path sources expand into multiple skills, so a single explicit
     // installUrl cannot apply to all of them. Auto-generation via the tool's
     // skillInstallUrlPrefix is required instead.
@@ -582,11 +600,10 @@ export function validateVendorData(
     result,
   );
 
-  // Sandbox extension approvals. These fit validateSimpleApprovals even
-  // though they carry no installConfigs — checkToolIds is a no-op on an
-  // approval without them, and the id dedupe and filename check are exactly
-  // what's wanted. The id names a repository rather than one artifact, so the
-  // dedupe means "one approval per repository per vendor".
+  // Sandbox extension approvals. checkToolIds checks their installConfigs
+  // like any other type's. The id of a git approval names a repository rather
+  // than one artifact, so the dedupe means "one approval per repository per
+  // vendor".
   result.sandboxExtensionApprovals = validateSimpleApprovals(
     sandboxExtensionApprovals,
     {
@@ -624,7 +641,12 @@ export function validateVendorData(
  * Read and validate all files in a vendor repo directory.
  * Thin wrapper around validateVendorData that handles I/O.
  */
-// Reads and JSON-parses every *.json file in `${repoDir}/${dirName}`.
+// Reads and JSON-parses every *.json file in `${repoDir}/${dirName}`, in
+// file name order (code point order, so `io.example--pdf.json` comes before
+// `io.example.json`). The order is part of the conflict rule in README.md
+// § Conflicting approvals: when two of one organization's approvals produce
+// the same ID, it decides which one is published, so it must not depend on
+// the order the filesystem lists them in.
 // Returns { entries: [] } if the directory doesn't exist. On a JSON-parse
 // failure, returns { error } immediately (matching the existing
 // early-return-on-first-bad-file behavior each caller had inline).
@@ -636,7 +658,9 @@ export function readApprovalDir<T>(
   if (!existsSync(dir)) return { entries: [] };
 
   const entries: { file: string; data: T }[] = [];
-  for (const file of readdirSync(dir).filter((f) => f.endsWith(".json"))) {
+  for (const file of readdirSync(dir)
+    .filter((f) => f.endsWith(".json"))
+    .sort()) {
     let data: unknown;
     try {
       data = JSON.parse(readFileSync(join(dir, file), "utf-8"));
@@ -795,9 +819,14 @@ export async function validateVendorRepo(repoDir: string): Promise<boolean> {
     for (const { file, data } of result.approvals) {
       try {
         const lookup = await lookupServer(data.serverId);
+        const statusWarning = registryStatusWarning(lookup?.registry);
         if (!lookup) {
           console.warn(
             `  WARNING: ${file} — serverId "${data.serverId}" not found in Anthropic MCP registry (may be newly submitted)`,
+          );
+        } else if (statusWarning) {
+          console.warn(
+            `  WARNING: ${file} — serverId "${data.serverId}" ${statusWarning}`,
           );
         } else {
           console.log(`  PASS: ${file}`);
@@ -1010,27 +1039,32 @@ export async function validateVendorRepo(repoDir: string): Promise<boolean> {
   if (result.sandboxExtensionApprovals.length > 0) {
     console.log("\nPhase 7: Sandbox extension source verification");
     const { enrichSandboxExtensions } = await import("./sandbox-source.js");
+    const { enrichDockerKits } = await import("./docker-kit-source.js");
 
     // Reuses the consolidation path rather than a bespoke verification loop:
     // what a vendor wants to check before merging is exactly which entries
     // their approval will publish, and that is what expansion decides. Its own
-    // warnings (unreachable source, bad spec, stray spec files) print as they
-    // happen.
+    // warnings (unreachable source, bad spec, stray spec files, an image
+    // without a kit descriptor) print as they happen.
     //
-    // One call for the whole phase, not one per approval: the clone cache is
-    // keyed on url+ref and lives for the length of a call, so two approvals
-    // naming the same repository share a checkout only if they are expanded
-    // together — which is also how phases 3, 4 and 6 share their tmpDir.
-    let resolved: SandboxExtensionEntry[] = [];
+    // One call per format for the whole phase, not one per approval: the clone
+    // cache is keyed on url+ref and lives for the length of a call, so two
+    // approvals naming the same repository share a checkout only if they are
+    // expanded together — which is also how phases 3, 4 and 6 share their
+    // tmpDir. Images likewise share one Docker Hub token.
+    const { pendingSandboxApproval } = await import("./consolidate.js");
+    let resolved: SandboxEntry[] = [];
     try {
-      const { sandboxTools, sandboxFeatures } = enrichSandboxExtensions(
-        result.sandboxExtensionApprovals.map(({ data }) => ({
-          sandboxExtensionId: data.sandboxExtensionId,
-          source: data.source,
-          approvals: [],
-        })),
+      const pending = result.sandboxExtensionApprovals.map(({ data }) =>
+        pendingSandboxApproval(data),
       );
-      resolved = [...sandboxTools, ...sandboxFeatures];
+      const { sandboxTools, sandboxFeatures } = enrichSandboxExtensions(
+        pending.filter((p) => p.format === undefined),
+      );
+      const { workloads, mixins } = await enrichDockerKits(
+        pending.filter((p) => p.format === "docker-kit-v3"),
+      );
+      resolved = [...sandboxTools, ...sandboxFeatures, ...workloads, ...mixins];
     } catch (err) {
       // Anything expansion doesn't already handle itself — an unwritable temp
       // directory, a missing git — must not take down validation of every
@@ -1044,23 +1078,30 @@ export async function validateVendorRepo(repoDir: string): Promise<boolean> {
     for (const { file, data } of result.sandboxExtensionApprovals) {
       // Expansion prefixes every id it publishes with the approval's own id,
       // which is what attributes an entry back to the file that approved it.
+      // An image approval publishes its one kit under the id itself.
       const found = resolved.filter(
         (e) =>
           e.sandboxExtensionId === data.sandboxExtensionId ||
           e.sandboxExtensionId.startsWith(`${data.sandboxExtensionId}/`),
       );
       if (found.length === 0) {
+        const from =
+          data.format === undefined
+            ? data.source.url
+            : `${data.source.image}:${data.source.tag}`;
         console.warn(
-          `  WARNING: ${file} — no sandbox extensions could be resolved from ${data.source.url}`,
+          `  WARNING: ${file} — no sandbox extensions could be resolved from ${from}`,
         );
         continue;
       }
       console.log(`  PASS: ${file} — ${found.length} extension(s) resolved`);
       for (const entry of found) {
-        const verb = entry.kind === "sandbox" ? "tools" : "features";
-        console.log(`    ${entry.sandboxExtensionId} (enclave ${verb})`);
+        console.log(`    ${entry.sandboxExtensionId} (${publishedAs(entry)})`);
         console.log(`      Name: ${entry.name}`);
         console.log(`      Description: ${entry.description}`);
+        if (entry.format !== undefined) {
+          console.log(`      Digest: ${entry.source.digest}`);
+        }
       }
     }
   }
@@ -1076,4 +1117,12 @@ export async function validateVendorRepo(repoDir: string): Promise<boolean> {
     console.log("PASSED: All files valid");
   }
   return true;
+}
+
+// How Phase 7 names what an entry was resolved as.
+function publishedAs(entry: SandboxEntry): string {
+  if (entry.format === "docker-kit-v3") {
+    return `Docker Sandbox Kit ${entry.kind}`;
+  }
+  return `enclave ${entry.kind === "sandbox" ? "tools" : "features"}`;
 }

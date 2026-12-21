@@ -1,6 +1,6 @@
 import { Link } from "react-router-dom";
 import { InfoCallout } from "../../components/InfoCallout";
-import { ApiPreviewNotice } from "../../components/ApiPreviewNotice";
+import { BetaNotice } from "../../components/BetaNotice";
 import { DocsSection } from "../../components/docs/DocsSection";
 import { CodeBlock, InlineCode } from "../../components/docs/Code";
 
@@ -53,7 +53,7 @@ export function ClientsPage() {
       </h1>
 
       <div className="mb-8">
-        <ApiPreviewNotice />
+        <BetaNotice />
       </div>
 
       <p className="mb-3 leading-relaxed">
@@ -133,24 +133,37 @@ export function ClientsPage() {
             JSON file, not a directory — there is no path to pin.
           </li>
           <li className="leading-relaxed">
-            Sandbox extensions carry a content hash of their directory, a{" "}
-            <InlineCode>source.commit</InlineCode>, and{" "}
+            Eclipse Enclave sandbox extensions, the entries without{" "}
+            <InlineCode>format</InlineCode>, carry a content hash of their
+            directory, a <InlineCode>source.commit</InlineCode>, and{" "}
             <InlineCode>latestCommit</InlineCode> and{" "}
             <InlineCode>latestHash</InlineCode>, all the same way. They can also
             name a specific revision: <InlineCode>source.ref</InlineCode> holds
             a git tag, branch, or full commit SHA when the organization approved
             one. A branch is still a moving target, so read{" "}
             <InlineCode>source.pinned</InlineCode> rather than treating the
-            ref's presence as a pin.
+            ref's presence as a pin. An entry with{" "}
+            <InlineCode>format: "docker-kit-v3"</InlineCode> is a Docker Sandbox
+            Kit approved by its published image: no git, no commit, and its{" "}
+            <InlineCode>contentHash</InlineCode> is the image index's digest;
+            see{" "}
+            <a
+              href="#docker-sandbox-kits"
+              className="text-primary hover:underline"
+            >
+              Docker Sandbox Kits
+            </a>
+            .
           </li>
           <li className="leading-relaxed">
-            An entry's <InlineCode>source</InlineCode> is one organization's.
-            When organizations approve one ID at different sources, the entry
-            publishes the first one collected, and{" "}
-            <InlineCode>source.pinned</InlineCode>,{" "}
-            <InlineCode>contentHash</InlineCode>, and the latest fields all
-            describe that one. Another approval on the same entry may have named
-            a different ref, and nothing in the feed says so.
+            Every approval on an entry named its <InlineCode>source</InlineCode>
+            , so <InlineCode>source.pinned</InlineCode>,{" "}
+            <InlineCode>contentHash</InlineCode>, and the latest fields describe
+            what each of them approved. When organizations approve one ID at
+            different sources, one source is published: a direct approval's
+            before one from a marketplace, then the earliest. The others are
+            left out of the feed. An organization missing from an entry may have
+            approved a different source.
           </li>
           <li className="leading-relaxed">
             Withdrawing an approval removes the entry from the feed, but so does
@@ -383,8 +396,26 @@ export function ClientsPage() {
           </li>
           <li className="leading-relaxed">
             <InlineCode>mcpRegistryVerified</InlineCode> means the server is
-            listed in the Anthropic MCP registry. It says nothing about the
-            server's behaviour or safety.
+            listed in the Anthropic MCP registry and its latest version isn't
+            deleted there. It says nothing about the server's behaviour or
+            safety.
+          </li>
+          <li className="leading-relaxed">
+            <InlineCode>mcpRegistry</InlineCode>, when present, is the
+            registry's status of the latest version:{" "}
+            <InlineCode>status</InlineCode> is <InlineCode>active</InlineCode>,{" "}
+            <InlineCode>deprecated</InlineCode> or{" "}
+            <InlineCode>deleted</InlineCode>, with the registry's{" "}
+            <InlineCode>message</InlineCode> when it gives one. Show{" "}
+            <InlineCode>deprecated</InlineCode> and{" "}
+            <InlineCode>deleted</InlineCode> with the message before install. A
+            deprecated server is still listed, and its publisher usually names a
+            successor. A deleted one usually broke the registry's moderation
+            policy, though renames and merges are deleted too, which the message
+            then says. The approvals stand either way: they are each
+            organization's decision, not the registry's. Absent means the server
+            isn't in the registry, the registry gave a status the feed doesn't
+            know, or the feed predates the field.
           </li>
           <li className="leading-relaxed">
             <InlineCode>publisherClaimedBy</InlineCode> names an organization
@@ -700,6 +731,43 @@ export function ClientsPage() {
           apply.
         </p>
         <p className="mt-3 mb-3 leading-relaxed">
+          A client that runs on the user&apos;s machine can do better than the
+          website for two of these tools, for the same plugins (an Agent Plugin,
+          or a missing verdict) and always at{" "}
+          <InlineCode>source.commit</InlineCode>, whatever ref the approval
+          names:
+        </p>
+        <ul className="mb-3 space-y-2 text-sm list-disc pl-5">
+          <li>
+            Kiro: fetch the plugin&apos;s folder at{" "}
+            <InlineCode>source.commit</InlineCode>, without{" "}
+            <InlineCode>.git</InlineCode>, with the user&apos;s own{" "}
+            <InlineCode>git</InlineCode>, from any host, and run{" "}
+            <InlineCode>{"kiro-cli powers install <folder>"}</InlineCode>. It
+            needs <InlineCode>kiro-cli</InlineCode> 3.0.0 or later; older
+            versions&apos; chat ignores powers installed this way. Kiro keeps
+            its own copy, so delete the folder afterwards. Installing again
+            replaces the power, which is how to move it to a new approval. Fall
+            back to the <strong>Import power from GitHub</strong> step above
+            when <InlineCode>kiro-cli</InlineCode> can&apos;t run.
+          </li>
+          <li>
+            VS Code: keep the plugin&apos;s folder at{" "}
+            <InlineCode>source.commit</InlineCode> in a directory you own, keyed
+            by <InlineCode>pluginId</InlineCode> and commit, and add it as{" "}
+            <InlineCode>{'"<folder>": true'}</InlineCode> to{" "}
+            <InlineCode>chat.pluginLocations</InlineCode> in the user{" "}
+            <InlineCode>settings.json</InlineCode> of the default profile; other
+            profiles don&apos;t load it. It needs VS Code 1.115.0 or later, and
+            works for any host, path or ref, since nothing reads a marketplace
+            file. Keep the folder: VS Code loads the plugin from it. After a new
+            approval, add the new commit&apos;s folder and remove the entries
+            for the plugin&apos;s other commits, so only one loads, and leave
+            entries you didn&apos;t write alone. Don&apos;t write VS Code&apos;s
+            internal plugin storage, whose format changes between releases.
+          </li>
+        </ul>
+        <p className="mt-3 mb-3 leading-relaxed">
           <InlineCode>marketplaceFiles</InlineCode> lists the known marketplace
           files present in the plugin&apos;s repository at{" "}
           <InlineCode>source.commit</InlineCode>, one{" "}
@@ -889,11 +957,14 @@ export function ClientsPage() {
             it.
           </li>
           <li className="leading-relaxed">
-            Approvals carry no <InlineCode>installConfigs</InlineCode> — nothing
-            about installing an extension is tool-specific — so sandbox
-            extensions appear in{" "}
-            <InlineCode>orgs/&lt;org-id&gt;.json</InlineCode> but not in{" "}
-            <InlineCode>tools/&lt;tool-id&gt;.json</InlineCode>.
+            An approval's <InlineCode>installConfigs</InlineCode> only name the
+            tools that run the extension: each is{" "}
+            <InlineCode>{'{ "tool": "<tool-id>" }'}</InlineCode>, with no{" "}
+            <InlineCode>installUrl</InlineCode> or{" "}
+            <InlineCode>config</InlineCode>. An extension appears in{" "}
+            <InlineCode>tools/&lt;tool-id&gt;.json</InlineCode> when an approval
+            names that tool, and an approval naming none leaves it in{" "}
+            <InlineCode>orgs/&lt;org-id&gt;.json</InlineCode> only.
           </li>
           <li className="leading-relaxed">
             The registry publishes only extensions found at{" "}
@@ -913,6 +984,130 @@ export function ClientsPage() {
           organization approved. With no <InlineCode>source.ref</InlineCode>,
           the default branch is what was approved and what a later update will
           follow.
+        </p>
+        <h3
+          id="docker-sandbox-kits"
+          className="font-semibold mt-5 mb-2 scroll-mt-24"
+        >
+          Docker Sandbox Kits
+        </h3>
+        <p className="mb-3 leading-relaxed">
+          An entry with <InlineCode>format: "docker-kit-v3"</InlineCode> is a
+          Docker Sandbox Kit (spec v3) approved by its published image instead
+          of a git repository. An entry without <InlineCode>format</InlineCode>{" "}
+          is an Enclave extension, and everything above applies to it. Read{" "}
+          <InlineCode>format</InlineCode> before <InlineCode>source</InlineCode>
+          : the two sources have different fields. Skip an entry whose{" "}
+          <InlineCode>format</InlineCode> you don't recognise rather than
+          reading it as Enclave.
+        </p>
+        <CodeBlock>{`{
+  "sandboxExtensionId": "io.docker/sbx/claude-sessions",
+  "format": "docker-kit-v3",
+  "kind": "mixin",
+  "name": "Claude host sessions",
+  "extensionName": "claude-sessions",
+  "description": "Retain Claude session state on the host across sandbox removal",
+  "version": "1.1.1",
+  "requires": ["claude"],
+  "source": {
+    "image": "docker.io/sbx/claude-sessions",
+    "tag": "latest",
+    "digest": "sha256:ff30c101283d060ac296846657651019dfe62a7c8574ea64dd2a883247484b7c",
+    "pinned": false
+  },
+  "contentHash": "sha256:ff30c101283d060ac296846657651019dfe62a7c8574ea64dd2a883247484b7c",
+  "latestHash": "sha256:ff30c101283d060ac296846657651019dfe62a7c8574ea64dd2a883247484b7c",
+  "approvals": [
+    {
+      "organizationId": "example-org",
+      "date": "2026-12-07",
+      "configHash": "3b8e0f1c6a2d",
+      "installConfigs": [{ "tool": "docker-sandboxes" }]
+    }
+  ]
+}`}</CodeBlock>
+        <ul className="mb-3 space-y-2 text-sm list-disc pl-5">
+          <li className="leading-relaxed">
+            <InlineCode>kind</InlineCode> is <InlineCode>workload</InlineCode>{" "}
+            (a kit that runs on its own as an agent sandbox, listed in{" "}
+            <InlineCode>sandboxTools</InlineCode>) or{" "}
+            <InlineCode>mixin</InlineCode> (one added to an agent, listed in{" "}
+            <InlineCode>sandboxFeatures</InlineCode>). It,{" "}
+            <InlineCode>name</InlineCode> (the descriptor's{" "}
+            <InlineCode>displayName</InlineCode>, falling back to{" "}
+            <InlineCode>extensionName</InlineCode>),{" "}
+            <InlineCode>description</InlineCode>,{" "}
+            <InlineCode>version</InlineCode> and{" "}
+            <InlineCode>requires</InlineCode> all come from the kit's v3
+            descriptor, which the image index carries in its{" "}
+            <InlineCode>vnd.docker.sandbox.kit.descriptor</InlineCode>{" "}
+            annotation.
+          </li>
+          <li className="leading-relaxed">
+            <InlineCode>sandboxExtensionId</InlineCode> is the approval's own
+            id: one approval covers one image.{" "}
+            <InlineCode>extensionName</InlineCode> is the image repository's
+            last segment.
+          </li>
+          <li className="leading-relaxed">
+            <InlineCode>source.tag</InlineCode> is what the organization
+            approved, and <InlineCode>source.digest</InlineCode> the image index
+            digest it resolved to when consolidation ran. The approval follows
+            the tag the way an Enclave approval can follow a branch, so{" "}
+            <InlineCode>source.pinned</InlineCode> is always{" "}
+            <InlineCode>false</InlineCode>, <InlineCode>latestHash</InlineCode>{" "}
+            always equals <InlineCode>contentHash</InlineCode>, and there is no{" "}
+            <InlineCode>source.commit</InlineCode> or{" "}
+            <InlineCode>latestCommit</InlineCode>.
+          </li>
+          <li className="leading-relaxed">
+            <InlineCode>contentHash</InlineCode> is that digest. Nothing about a
+            kit is hashed by the registry's own algorithm.
+          </li>
+        </ul>
+        <p className="mb-3 leading-relaxed">
+          A kit is code that runs in the sandbox just as an Enclave extension
+          is, so say what it can do before installing one. Its descriptor, in
+          the index annotation, is where that is declared.
+        </p>
+        <p className="mb-3 leading-relaxed">
+          Install means running the image by its digest,{" "}
+          <InlineCode>&lt;source.image&gt;@&lt;source.digest&gt;</InlineCode>,
+          never by the tag, which can have moved on to a build nobody approved.
+          A digest is content-addressed, so the container runtime verifies the
+          bytes against it as it pulls: there is no separate hash to check. With
+          Docker's <InlineCode>sbx</InlineCode>:
+        </p>
+        <ul className="mb-3 space-y-2 text-sm list-disc pl-5">
+          <li className="leading-relaxed">
+            A workload:{" "}
+            <InlineCode>
+              sbx run docker.io/sbx/claude@sha256:&lt;digest&gt;
+            </InlineCode>
+            .
+          </li>
+          <li className="leading-relaxed">
+            A mixin, added to an agent:{" "}
+            <InlineCode>
+              sbx run &lt;agent&gt; --kit
+              docker.io/sbx/claude-sessions@sha256:&lt;digest&gt;
+            </InlineCode>
+            . When one of the kit's <InlineCode>requires</InlineCode> is exactly
+            one of <InlineCode>sbx</InlineCode>'s built-in agents (claude,
+            codex, copilot, cursor, devin, docker-agent, droid, kiro, opencode,
+            shell), the first such one is the agent. A requirement with a
+            version constraint (<InlineCode>glibc &gt;= 2.26</InlineCode>) or
+            naming anything else is not. Without one, let the user pick the
+            agent.
+          </li>
+        </ul>
+        <p className="mb-3 leading-relaxed">
+          <InlineCode>docker.io/</InlineCode> is in <InlineCode>sbx</InlineCode>
+          's default <InlineCode>kit.allowedSources</InlineCode>, so no setup
+          step comes first. An update is a new{" "}
+          <InlineCode>contentHash</InlineCode>: the tag pointed to a new build
+          when consolidation ran.
         </p>
       </DocsSection>
 
@@ -1017,6 +1212,18 @@ export function ClientsPage() {
             in feeds that predate it and when consolidation couldn't list the
             source's branches. Treat that as unknown, except that a full
             40-character SHA is always pinned.
+          </li>
+          <li className="leading-relaxed">
+            <strong>A Docker Sandbox Kit is never behind.</strong> An entry with{" "}
+            <InlineCode>format: "docker-kit-v3"</InlineCode> follows its image
+            tag, which every run resolves again, so its{" "}
+            <InlineCode>latestHash</InlineCode> always equals{" "}
+            <InlineCode>contentHash</InlineCode> (the image index digest),{" "}
+            <InlineCode>source.pinned</InlineCode> is{" "}
+            <InlineCode>false</InlineCode>, and it has no commit fields. A new
+            build behind the tag arrives as a new{" "}
+            <InlineCode>contentHash</InlineCode>, which is an update like any
+            other.
           </li>
           <li className="leading-relaxed">
             <strong>A marketplace's pin is the marketplace's.</strong> A plugin
@@ -1272,7 +1479,8 @@ export function ClientsPage() {
             "Ignore fields you do not recognise rather than rejecting the document",
             "Pick an install config by date descending, organizationId ascending",
             "Verify contentHash before installing anything that has one, and let the user override an explicit mismatch warning",
-            "Download skills, plugins, and sandbox extensions at source.commit, so a hash mismatch means changed content rather than a newer commit",
+            "Download skills, plugins, and Enclave sandbox extensions at source.commit, so a hash mismatch means changed content rather than a newer commit",
+            "Tell a Docker Sandbox Kit from an Enclave extension by format, and run a kit by source.digest, never by its tag",
             "Hand installation to another tool only if it can reach source.ref, and offer nothing rather than a command that drops it",
             "Record provenance for everything you install, and never overwrite what you did not",
             "Offer adoption when a local slot is already occupied",

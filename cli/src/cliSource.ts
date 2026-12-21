@@ -13,7 +13,14 @@ function normalizeRepoUrl(url: string): string {
  * `owner/repo` shorthand, or the full URL for any other host.
  */
 export function cliSource(url: string): string {
-  return normalizeRepoUrl(url).replace(/^https:\/\/github\.com\//, "");
+  return normalizeRepoUrl(url).replace(GITHUB_COM, "");
+}
+
+const GITHUB_COM = /^https:\/\/github\.com\//;
+
+/** Whether a `source.url` is on github.com, in the form cliSource shortens. */
+export function isGitHubUrl(url: string): boolean {
+  return GITHUB_COM.test(url);
 }
 
 /**
@@ -29,6 +36,8 @@ export function sourceTreeUrl(source: {
   const base = normalizeRepoUrl(source.url);
   const revision = source.commit ?? source.ref;
   if (revision === undefined && !source.path) return base;
-  const path = source.path ? `/${source.path}` : "";
+  const path = source.path
+    ? `/${source.path.split("/").map(encodeURIComponent).join("/")}`
+    : "";
   return `${base}/tree/${revision ?? "HEAD"}${path}`;
 }

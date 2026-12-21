@@ -1,5 +1,10 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
+import { execSync } from "node:child_process";
+import fs, { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { syncBuiltinESMExports } from "node:module";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { makeMarketplaceRepo } from "./marketplace-test-fixtures.js";
 import {
   addOrganization,
@@ -40,10 +45,18 @@ import {
   type TrustEntry,
   addSandboxExtensionApproval,
   resolveSandboxExtensionTrust,
+  buildToolSandboxView,
+  type SandboxEntry,
   type SandboxExtensionApprovalData,
   type SandboxExtensionEntry,
   type PendingSandboxExtension,
+  type PendingSandboxApproval,
+  emptyRivals,
+  settleSandboxRivals,
 } from "./consolidate.js";
+import { settleDuplicateIds, settleRivals } from "./source-conflicts.js";
+import { enrichSkillMetadata } from "./skill-source.js";
+import { validateVendorFiles } from "./validate.js";
 import type { GenericMcpConfig } from "./mcp-config-templates/types.js";
 
 function emptyOutput(): ConsolidatedOutput {
@@ -295,6 +308,37 @@ describe("enrichWithRegistryData", () => {
     assert.equal(entry.mcpRegistryVerified, true);
   });
 
+  it("publishes the registry status, and leaves it out when there is none", () => {
+    const entry = (): McpEntry => ({
+      serverId: "io.example/server",
+      name: "io.example/server",
+      description: "",
+      mcpRegistryVerified: false,
+      approvals: [],
+    });
+    const result = {
+      name: "Example Server",
+      description: "A great server",
+      latestVersion: "2.0.0",
+    };
+
+    const deleted = entry();
+    enrichWithRegistryData(deleted, {
+      ...result,
+      verified: false,
+      registry: { status: "deleted", message: "Removed for spam" },
+    });
+    assert.equal(deleted.mcpRegistryVerified, false);
+    assert.deepEqual(deleted.mcpRegistry, {
+      status: "deleted",
+      message: "Removed for spam",
+    });
+
+    const unknown = entry();
+    enrichWithRegistryData(unknown, { ...result, verified: true });
+    assert.equal("mcpRegistry" in unknown, false);
+  });
+
   it("leaves version unset on approvals that gave none", () => {
     const entry: McpEntry = {
       serverId: "io.example/server",
@@ -462,7 +506,62 @@ describe("resolveVendorMetadata", () => {
     assert.equal(entry.description, "We built this");
   });
 
-  it("throws when two different organizations both self-publish the same server", () => {
+  it("keeps the earliest publisher claim and drops the others", () => {
+    const entry = baseEntry({
+      approvals: [
+        {
+          organizationId: "later-org",
+          date: "2026-05-02",
+          configHash: "abc",
+          installConfigs: [],
+          selfPublished: true,
+          metadata: { name: "Later Name", description: "Later" },
+        },
+        {
+          organizationId: "acme",
+          date: "2026-05-01",
+          configHash: "def",
+          installConfigs: [],
+          selfPublished: true,
+          metadata: { name: "Acme Name", description: "Acme" },
+        },
+      ],
+    });
+
+    assert.deepEqual(resolveVendorMetadata(entry), ["later-org"]);
+    assert.equal(entry.publisherClaimedBy, "acme");
+    assert.equal(entry.name, "Acme Name");
+    // Both approvals stay; only the dropped claim goes.
+    assert.equal(entry.approvals.length, 2);
+    assert.equal(entry.approvals[0].selfPublished, undefined);
+    assert.equal(entry.approvals[1].selfPublished, true);
+  });
+
+  it("breaks a date tie between publisher claims by org id", () => {
+    const entry = baseEntry({
+      approvals: [
+        {
+          organizationId: "zebra-org",
+          date: "2026-05-01",
+          configHash: "abc",
+          installConfigs: [],
+          selfPublished: true,
+        },
+        {
+          organizationId: "acme",
+          date: "2026-05-01",
+          configHash: "def",
+          installConfigs: [],
+          selfPublished: true,
+        },
+      ],
+    });
+
+    assert.deepEqual(resolveVendorMetadata(entry), ["zebra-org"]);
+    assert.equal(entry.publisherClaimedBy, "acme");
+  });
+
+  it("drops nothing for a single claim", () => {
     const entry = baseEntry({
       approvals: [
         {
@@ -472,19 +571,10 @@ describe("resolveVendorMetadata", () => {
           installConfigs: [],
           selfPublished: true,
         },
-        {
-          organizationId: "other-org",
-          date: "2026-05-02",
-          configHash: "def",
-          installConfigs: [],
-          selfPublished: true,
-        },
       ],
     });
 
-    assert.throws(() => {
-      resolveVendorMetadata(entry);
-    }, /io\.example\/server/);
+    assert.deepEqual(resolveVendorMetadata(entry), []);
   });
 
   it("does not overwrite registry-verified name/description with vendor metadata, but still marks publisherClaimedBy", () => {
@@ -492,6 +582,7 @@ describe("resolveVendorMetadata", () => {
       name: "Registry Name",
       description: "Registry description",
       mcpRegistryVerified: true,
+      latestVersion: "1.0.0",
       approvals: [
         {
           organizationId: "acme",
@@ -511,11 +602,36 @@ describe("resolveVendorMetadata", () => {
     assert.equal(entry.publisherClaimedBy, "acme");
   });
 
+  it("keeps the registry's name and description for a deleted server", () => {
+    const entry = baseEntry({
+      name: "Registry Name",
+      description: "Registry description",
+      latestVersion: "1.0.0",
+      mcpRegistryVerified: false,
+      mcpRegistry: { status: "deleted" },
+      approvals: [
+        {
+          organizationId: "acme",
+          date: "2026-05-01",
+          configHash: "abc",
+          installConfigs: [],
+          metadata: { name: "Vendor Name", description: "Vendor description" },
+        },
+      ],
+    });
+
+    resolveVendorMetadata(entry);
+
+    assert.equal(entry.name, "Registry Name");
+    assert.equal(entry.description, "Registry description");
+  });
+
   it("names a registry-verified entry without a title from vendor metadata, keeping the registry description", () => {
     const entry = baseEntry({
       name: "io.example/server",
       description: "Registry description",
       mcpRegistryVerified: true,
+      latestVersion: "1.0.0",
       approvals: [
         {
           organizationId: "acme",
@@ -538,6 +654,7 @@ describe("resolveVendorMetadata", () => {
       name: "io.example/server",
       description: "Registry description",
       mcpRegistryVerified: true,
+      latestVersion: "1.0.0",
       approvals: [
         {
           organizationId: "acme",
@@ -679,7 +796,7 @@ describe("addSkillApproval", () => {
 
   it("creates a new skill entry", () => {
     const output = emptyOutput();
-    addSkillApproval(skillApproval, "acme", output);
+    addSkillApproval(skillApproval, "acme", output, emptyRivals());
 
     assert.equal(output.skills.length, 1);
     assert.equal(output.skills[0].skillId, "io.example/my-skill");
@@ -692,11 +809,12 @@ describe("addSkillApproval", () => {
 
   it("merges approvals from multiple vendors for the same skill", () => {
     const output = emptyOutput();
-    addSkillApproval(skillApproval, "acme", output);
+    addSkillApproval(skillApproval, "acme", output, emptyRivals());
     addSkillApproval(
       { ...skillApproval, installConfigs: [{ tool: "tool-b" }] },
       "other-org",
       output,
+      emptyRivals(),
     );
 
     assert.equal(output.skills.length, 1);
@@ -707,8 +825,8 @@ describe("addSkillApproval", () => {
   it("produces a stable configHash", () => {
     const output1 = emptyOutput();
     const output2 = emptyOutput();
-    addSkillApproval(skillApproval, "acme", output1);
-    addSkillApproval(skillApproval, "acme", output2);
+    addSkillApproval(skillApproval, "acme", output1, emptyRivals());
+    addSkillApproval(skillApproval, "acme", output2, emptyRivals());
 
     assert.equal(
       output1.skills[0].approvals[0].configHash,
@@ -719,8 +837,13 @@ describe("addSkillApproval", () => {
   it("produces different configHash when approval data changes", () => {
     const output1 = emptyOutput();
     const output2 = emptyOutput();
-    addSkillApproval(skillApproval, "acme", output1);
-    addSkillApproval({ ...skillApproval, date: "2026-06-02" }, "acme", output2);
+    addSkillApproval(skillApproval, "acme", output1, emptyRivals());
+    addSkillApproval(
+      { ...skillApproval, date: "2026-06-02" },
+      "acme",
+      output2,
+      emptyRivals(),
+    );
 
     assert.notEqual(
       output1.skills[0].approvals[0].configHash,
@@ -742,6 +865,7 @@ describe("addSkillApproval", () => {
       },
       "acme",
       output,
+      emptyRivals(),
     );
     assert.equal(output.skills.length, 1);
     assert.deepEqual(output.skills[0].source.path, ["skills/a", "skills/b"]);
@@ -761,6 +885,7 @@ describe("addSkillApproval", () => {
       },
       "acme",
       output,
+      emptyRivals(),
     );
     assert.equal(output.skills.length, 1);
     assert.equal(output.skills[0].source.path, "skills/*");
@@ -775,14 +900,16 @@ describe("addSkillApproval", () => {
       },
       "acme",
       output,
+      emptyRivals(),
     );
 
     assert.equal(output.skills[0].source.ref, "1.2.0");
   });
 
-  it("keeps the first-collected source when a second vendor's source differs", () => {
+  it("sets an approval with a different source aside, off the entry", () => {
     const output = emptyOutput();
-    addSkillApproval(skillApproval, "acme", output);
+    const rivals = emptyRivals();
+    addSkillApproval(skillApproval, "acme", output, rivals);
     addSkillApproval(
       {
         ...skillApproval,
@@ -790,128 +917,58 @@ describe("addSkillApproval", () => {
       },
       "other-org",
       output,
+      rivals,
     );
 
     assert.equal(output.skills.length, 1);
     assert.deepEqual(output.skills[0].source, skillApproval.source);
+    assert.deepEqual(
+      output.skills[0].approvals.map((a) => a.organizationId),
+      ["acme"],
+    );
+    assert.deepEqual(
+      rivals.skills.get("io.example/my-skill").map((r) => ({
+        url: r.source.url,
+        orgs: r.approvals.map((a) => a.organizationId),
+      })),
+      [{ url: "https://github.com/other/fork.git", orgs: ["other-org"] }],
+    );
   });
 
-  it("still records both approvals when sources differ", () => {
+  it("treats a different ref as a different source", () => {
     const output = emptyOutput();
-    addSkillApproval(skillApproval, "acme", output);
+    const rivals = emptyRivals();
+    addSkillApproval(skillApproval, "acme", output, rivals);
     addSkillApproval(
       {
         ...skillApproval,
-        source: { url: "https://github.com/other/fork.git" },
+        source: { ...skillApproval.source, ref: "v2.0.0" },
       },
       "other-org",
       output,
+      rivals,
     );
 
+    assert.equal(output.skills[0].approvals.length, 1);
+    assert.equal(rivals.skills.get("io.example/my-skill").length, 1);
+  });
+
+  it("adds an approval naming an equal array path to the entry", () => {
+    const output = emptyOutput();
+    const rivals = emptyRivals();
+    const approval = (): SkillApprovalData => ({
+      skillId: "io.example",
+      date: "2026-06-01",
+      source: {
+        url: "https://github.com/example/repo.git",
+        path: ["skills/a", "skills/b"],
+      },
+    });
+    addSkillApproval(approval(), "acme", output, rivals);
+    addSkillApproval(approval(), "other-org", output, rivals);
+
     assert.equal(output.skills[0].approvals.length, 2);
-    assert.equal(output.skills[0].approvals[0].organizationId, "acme");
-    assert.equal(output.skills[0].approvals[1].organizationId, "other-org");
-  });
-
-  it("does not warn when a second vendor's source matches exactly", () => {
-    const output = emptyOutput();
-    const warnCalls: unknown[][] = [];
-    const originalWarn = console.warn;
-    console.warn = (...args: unknown[]) => warnCalls.push(args);
-    try {
-      addSkillApproval(skillApproval, "acme", output);
-      addSkillApproval(skillApproval, "other-org", output);
-    } finally {
-      console.warn = originalWarn;
-    }
-    assert.equal(warnCalls.length, 0);
-  });
-
-  it("warns when a second vendor's source differs", () => {
-    const output = emptyOutput();
-    const warnCalls: unknown[][] = [];
-    const originalWarn = console.warn;
-    console.warn = (...args: unknown[]) => warnCalls.push(args);
-    try {
-      addSkillApproval(skillApproval, "acme", output);
-      addSkillApproval(
-        {
-          ...skillApproval,
-          source: { url: "https://github.com/other/fork.git" },
-        },
-        "other-org",
-        output,
-      );
-    } finally {
-      console.warn = originalWarn;
-    }
-    assert.equal(warnCalls.length, 1);
-    assert.match(String(warnCalls[0][0]), /io\.example\/my-skill/);
-  });
-
-  it("warns when a second vendor's source has a different ref", () => {
-    const output = emptyOutput();
-    const warnCalls: unknown[][] = [];
-    const originalWarn = console.warn;
-    console.warn = (...args: unknown[]) => warnCalls.push(args);
-    try {
-      addSkillApproval(
-        {
-          ...skillApproval,
-          source: { ...skillApproval.source, ref: "1.0.0" },
-        },
-        "acme",
-        output,
-      );
-      addSkillApproval(
-        {
-          ...skillApproval,
-          source: { ...skillApproval.source, ref: "2.0.0" },
-        },
-        "other-org",
-        output,
-      );
-    } finally {
-      console.warn = originalWarn;
-    }
-    assert.equal(warnCalls.length, 1);
-    assert.match(String(warnCalls[0][0]), /io\.example\/my-skill/);
-  });
-
-  it("does not warn when two approvals build an equal array path from different objects", () => {
-    const output = emptyOutput();
-    const warnCalls: unknown[][] = [];
-    const originalWarn = console.warn;
-    console.warn = (...args: unknown[]) => warnCalls.push(args);
-    try {
-      addSkillApproval(
-        {
-          skillId: "io.example",
-          date: "2026-06-01",
-          source: {
-            url: "https://github.com/example/repo.git",
-            path: ["skills/a", "skills/b"],
-          },
-        },
-        "acme",
-        output,
-      );
-      addSkillApproval(
-        {
-          skillId: "io.example",
-          date: "2026-06-01",
-          source: {
-            url: "https://github.com/example/repo.git",
-            path: ["skills/a", "skills/b"],
-          },
-        },
-        "other-org",
-        output,
-      );
-    } finally {
-      console.warn = originalWarn;
-    }
-    assert.equal(warnCalls.length, 0);
+    assert.equal(rivals.skills.get("io.example").length, 0);
   });
 });
 
@@ -927,7 +984,7 @@ describe("addPluginApproval", () => {
 
   it("creates a new plugin entry", () => {
     const output = emptyOutput();
-    addPluginApproval(pluginApproval, "acme", output);
+    addPluginApproval(pluginApproval, "acme", output, undefined, emptyRivals());
 
     assert.equal(output.plugins.length, 1);
     assert.equal(output.plugins[0].pluginId, "io.example/my-plugin");
@@ -949,6 +1006,8 @@ describe("addPluginApproval", () => {
       },
       "acme",
       output,
+      undefined,
+      emptyRivals(),
     );
 
     assert.equal(output.plugins[0].source.ref, "1.2.0");
@@ -956,11 +1015,13 @@ describe("addPluginApproval", () => {
 
   it("merges approvals from multiple vendors for the same plugin", () => {
     const output = emptyOutput();
-    addPluginApproval(pluginApproval, "acme", output);
+    addPluginApproval(pluginApproval, "acme", output, undefined, emptyRivals());
     addPluginApproval(
       { ...pluginApproval, installConfigs: [{ tool: "tool-b" }] },
       "other-org",
       output,
+      undefined,
+      emptyRivals(),
     );
 
     assert.equal(output.plugins.length, 1);
@@ -971,8 +1032,20 @@ describe("addPluginApproval", () => {
   it("produces a stable configHash", () => {
     const output1 = emptyOutput();
     const output2 = emptyOutput();
-    addPluginApproval(pluginApproval, "acme", output1);
-    addPluginApproval(pluginApproval, "acme", output2);
+    addPluginApproval(
+      pluginApproval,
+      "acme",
+      output1,
+      undefined,
+      emptyRivals(),
+    );
+    addPluginApproval(
+      pluginApproval,
+      "acme",
+      output2,
+      undefined,
+      emptyRivals(),
+    );
 
     assert.equal(
       output1.plugins[0].approvals[0].configHash,
@@ -983,11 +1056,19 @@ describe("addPluginApproval", () => {
   it("produces different configHash when approval data changes", () => {
     const output1 = emptyOutput();
     const output2 = emptyOutput();
-    addPluginApproval(pluginApproval, "acme", output1);
+    addPluginApproval(
+      pluginApproval,
+      "acme",
+      output1,
+      undefined,
+      emptyRivals(),
+    );
     addPluginApproval(
       { ...pluginApproval, date: "2026-08-02" },
       "acme",
       output2,
+      undefined,
+      emptyRivals(),
     );
 
     assert.notEqual(
@@ -1006,153 +1087,63 @@ describe("addPluginApproval", () => {
       },
       "acme",
       output,
+      undefined,
+      emptyRivals(),
     );
     assert.deepEqual(output.plugins[0].approvals[0].installConfigs, []);
   });
 
-  it("keeps the first-collected source when a second vendor's source differs", () => {
+  it("sets an approval with a different source aside, off the entry", () => {
     const output = emptyOutput();
-    addPluginApproval(pluginApproval, "acme", output);
+    const rivals = emptyRivals();
+    addPluginApproval(pluginApproval, "acme", output, undefined, rivals);
     addPluginApproval(
       {
         ...pluginApproval,
-        source: { url: "https://github.com/other/fork.git" },
+        source: { ...pluginApproval.source, ref: "2.0.0" },
       },
       "other-org",
       output,
+      undefined,
+      rivals,
     );
 
     assert.equal(output.plugins.length, 1);
     assert.deepEqual(output.plugins[0].source, pluginApproval.source);
+    assert.deepEqual(
+      output.plugins[0].approvals.map((a) => a.organizationId),
+      ["acme"],
+    );
+    assert.deepEqual(
+      rivals.plugins
+        .get("io.example/my-plugin")
+        .flatMap((r) => r.approvals.map((a) => a.organizationId)),
+      ["other-org"],
+    );
   });
 
-  it("still records both approvals when sources differ", () => {
+  it("adds an approval naming the same source to the entry", () => {
     const output = emptyOutput();
-    addPluginApproval(pluginApproval, "acme", output);
-    addPluginApproval(
-      {
-        ...pluginApproval,
-        source: { url: "https://github.com/other/fork.git" },
-      },
-      "other-org",
-      output,
-    );
+    const rivals = emptyRivals();
+    addPluginApproval(pluginApproval, "acme", output, undefined, rivals);
+    addPluginApproval(pluginApproval, "other-org", output, undefined, rivals);
 
     assert.equal(output.plugins[0].approvals.length, 2);
-    assert.equal(output.plugins[0].approvals[0].organizationId, "acme");
-    assert.equal(output.plugins[0].approvals[1].organizationId, "other-org");
-  });
-
-  it("does not warn when a second vendor's source matches exactly", () => {
-    const output = emptyOutput();
-    const warnCalls: unknown[][] = [];
-    const originalWarn = console.warn;
-    console.warn = (...args: unknown[]) => warnCalls.push(args);
-    try {
-      addPluginApproval(pluginApproval, "acme", output);
-      addPluginApproval(pluginApproval, "other-org", output);
-    } finally {
-      console.warn = originalWarn;
-    }
-    assert.equal(warnCalls.length, 0);
-  });
-
-  it("warns when a second vendor's source differs", () => {
-    const output = emptyOutput();
-    const warnCalls: unknown[][] = [];
-    const originalWarn = console.warn;
-    console.warn = (...args: unknown[]) => warnCalls.push(args);
-    try {
-      addPluginApproval(pluginApproval, "acme", output);
-      addPluginApproval(
-        {
-          ...pluginApproval,
-          source: { url: "https://github.com/other/fork.git" },
-        },
-        "other-org",
-        output,
-      );
-    } finally {
-      console.warn = originalWarn;
-    }
-    assert.equal(warnCalls.length, 1);
-    assert.match(String(warnCalls[0][0]), /io\.example\/my-plugin/);
-  });
-
-  it("warns when a second vendor's source has a different ref", () => {
-    const output = emptyOutput();
-    const warnCalls: unknown[][] = [];
-    const originalWarn = console.warn;
-    console.warn = (...args: unknown[]) => warnCalls.push(args);
-    try {
-      addPluginApproval(
-        {
-          ...pluginApproval,
-          source: { ...pluginApproval.source, ref: "1.0.0" },
-        },
-        "acme",
-        output,
-      );
-      addPluginApproval(
-        {
-          ...pluginApproval,
-          source: { ...pluginApproval.source, ref: "2.0.0" },
-        },
-        "other-org",
-        output,
-      );
-    } finally {
-      console.warn = originalWarn;
-    }
-    assert.equal(warnCalls.length, 1);
-    assert.match(String(warnCalls[0][0]), /io\.example\/my-plugin/);
-  });
-
-  it("records the losing approval for the marketplace files", () => {
-    const output = emptyOutput();
-    const mismatches = new Set<string>();
-    const originalWarn = console.warn;
-    console.warn = () => {};
-    try {
-      addPluginApproval(pluginApproval, "acme", output, undefined, mismatches);
-      addPluginApproval(
-        {
-          ...pluginApproval,
-          source: { ...pluginApproval.source, ref: "2.0.0" },
-        },
-        "other-org",
-        output,
-        undefined,
-        mismatches,
-      );
-    } finally {
-      console.warn = originalWarn;
-    }
-    // Only the organization whose source lost, so its marketplace can leave
-    // out a plugin it approved at a revision this entry doesn't carry.
-    assert.deepEqual([...mismatches], ["io.example/my-plugin::other-org"]);
-  });
-
-  it("records nothing when both vendors name the same source", () => {
-    const output = emptyOutput();
-    const mismatches = new Set<string>();
-    addPluginApproval(pluginApproval, "acme", output, undefined, mismatches);
-    addPluginApproval(
-      pluginApproval,
-      "other-org",
-      output,
-      undefined,
-      mismatches,
-    );
-    assert.equal(mismatches.size, 0);
+    assert.equal(rivals.plugins.get("io.example/my-plugin").length, 0);
   });
 
   it("stamps sourcedFrom on the approval when provided", () => {
     const output = emptyOutput();
-    addPluginApproval(pluginApproval, "acme", output, {
-      marketplaceUrl: "https://github.com/google/skills.git",
-      format: "codex",
-    });
+    addPluginApproval(
+      pluginApproval,
+      "acme",
+      output,
+      {
+        marketplaceUrl: "https://github.com/google/skills.git",
+        format: "codex",
+      },
+      emptyRivals(),
+    );
 
     assert.deepEqual(output.plugins[0].approvals[0].sourcedFrom, {
       marketplaceUrl: "https://github.com/google/skills.git",
@@ -1162,7 +1153,7 @@ describe("addPluginApproval", () => {
 
   it("omits sourcedFrom when not provided", () => {
     const output = emptyOutput();
-    addPluginApproval(pluginApproval, "acme", output);
+    addPluginApproval(pluginApproval, "acme", output, undefined, emptyRivals());
 
     assert.equal(output.plugins[0].approvals[0].sourcedFrom, undefined);
   });
@@ -1180,7 +1171,7 @@ describe("addAgentApproval", () => {
 
   it("creates a new agent entry", () => {
     const output = emptyOutput();
-    addAgentApproval(agentApproval, "acme", output);
+    addAgentApproval(agentApproval, "acme", output, emptyRivals());
 
     assert.equal(output.agents.length, 1);
     assert.equal(output.agents[0].agentId, "io.example/my-agent");
@@ -1193,11 +1184,12 @@ describe("addAgentApproval", () => {
 
   it("merges approvals from multiple vendors for the same agent", () => {
     const output = emptyOutput();
-    addAgentApproval(agentApproval, "acme", output);
+    addAgentApproval(agentApproval, "acme", output, emptyRivals());
     addAgentApproval(
       { ...agentApproval, installConfigs: [{ tool: "tool-b" }] },
       "other-org",
       output,
+      emptyRivals(),
     );
 
     assert.equal(output.agents.length, 1);
@@ -1208,8 +1200,8 @@ describe("addAgentApproval", () => {
   it("produces a stable configHash", () => {
     const output1 = emptyOutput();
     const output2 = emptyOutput();
-    addAgentApproval(agentApproval, "acme", output1);
-    addAgentApproval(agentApproval, "acme", output2);
+    addAgentApproval(agentApproval, "acme", output1, emptyRivals());
+    addAgentApproval(agentApproval, "acme", output2, emptyRivals());
 
     assert.equal(
       output1.agents[0].approvals[0].configHash,
@@ -1220,8 +1212,13 @@ describe("addAgentApproval", () => {
   it("produces different configHash when approval data changes", () => {
     const output1 = emptyOutput();
     const output2 = emptyOutput();
-    addAgentApproval(agentApproval, "acme", output1);
-    addAgentApproval({ ...agentApproval, date: "2026-08-02" }, "acme", output2);
+    addAgentApproval(agentApproval, "acme", output1, emptyRivals());
+    addAgentApproval(
+      { ...agentApproval, date: "2026-08-02" },
+      "acme",
+      output2,
+      emptyRivals(),
+    );
 
     assert.notEqual(
       output1.agents[0].approvals[0].configHash,
@@ -1239,13 +1236,15 @@ describe("addAgentApproval", () => {
       },
       "acme",
       output,
+      emptyRivals(),
     );
     assert.deepEqual(output.agents[0].approvals[0].installConfigs, []);
   });
 
-  it("keeps the first-collected source when a second vendor's source differs", () => {
+  it("sets an approval with a different source aside, off the entry", () => {
     const output = emptyOutput();
-    addAgentApproval(agentApproval, "acme", output);
+    const rivals = emptyRivals();
+    addAgentApproval(agentApproval, "acme", output, rivals);
     addAgentApproval(
       {
         ...agentApproval,
@@ -1253,63 +1252,26 @@ describe("addAgentApproval", () => {
       },
       "other-org",
       output,
+      rivals,
     );
 
     assert.equal(output.agents.length, 1);
     assert.deepEqual(output.agents[0].source, agentApproval.source);
+    assert.deepEqual(
+      output.agents[0].approvals.map((a) => a.organizationId),
+      ["acme"],
+    );
+    assert.equal(rivals.agents.get("io.example/my-agent").length, 1);
   });
 
-  it("still records both approvals when sources differ", () => {
+  it("adds an approval naming the same source to the entry", () => {
     const output = emptyOutput();
-    addAgentApproval(agentApproval, "acme", output);
-    addAgentApproval(
-      {
-        ...agentApproval,
-        source: { url: "https://example.com/other-agent-card.json" },
-      },
-      "other-org",
-      output,
-    );
+    const rivals = emptyRivals();
+    addAgentApproval(agentApproval, "acme", output, rivals);
+    addAgentApproval(agentApproval, "other-org", output, rivals);
 
     assert.equal(output.agents[0].approvals.length, 2);
-    assert.equal(output.agents[0].approvals[0].organizationId, "acme");
-    assert.equal(output.agents[0].approvals[1].organizationId, "other-org");
-  });
-
-  it("does not warn when a second vendor's source matches exactly", () => {
-    const output = emptyOutput();
-    const warnCalls: unknown[][] = [];
-    const originalWarn = console.warn;
-    console.warn = (...args: unknown[]) => warnCalls.push(args);
-    try {
-      addAgentApproval(agentApproval, "acme", output);
-      addAgentApproval(agentApproval, "other-org", output);
-    } finally {
-      console.warn = originalWarn;
-    }
-    assert.equal(warnCalls.length, 0);
-  });
-
-  it("warns when a second vendor's source differs", () => {
-    const output = emptyOutput();
-    const warnCalls: unknown[][] = [];
-    const originalWarn = console.warn;
-    console.warn = (...args: unknown[]) => warnCalls.push(args);
-    try {
-      addAgentApproval(agentApproval, "acme", output);
-      addAgentApproval(
-        {
-          ...agentApproval,
-          source: { url: "https://example.com/other-agent-card.json" },
-        },
-        "other-org",
-        output,
-      );
-    } finally {
-      console.warn = originalWarn;
-    }
-    assert.equal(warnCalls.length, 1);
-    assert.match(String(warnCalls[0][0]), /io\.example\/my-agent/);
+    assert.equal(rivals.agents.get("io.example/my-agent").length, 0);
   });
 });
 
@@ -1399,6 +1361,43 @@ describe("filterValidTrusts", () => {
 });
 
 describe("resolveSkillTrust", () => {
+  // C approved the skill from its fork and lost to B's earlier approval of
+  // the original. C trusts B, but its own approval named another source, so
+  // trust must not put C back onto B's.
+  it("does not put back an organization settling left out", () => {
+    const output = emptyOutput();
+    const rivals = emptyRivals();
+    const base: SkillApprovalData = {
+      skillId: "io.example/s",
+      date: "2026-01-01",
+      source: { url: "https://github.com/b/repo.git" },
+    };
+    addSkillApproval(
+      {
+        ...base,
+        date: "2026-02-01",
+        source: { url: "https://github.com/c/fork.git" },
+      },
+      "c",
+      output,
+      rivals,
+    );
+    addSkillApproval(base, "b", output, rivals);
+    const leftOut = settleRivals(
+      output.skills,
+      (e) => e.skillId,
+      rivals.skills,
+    );
+
+    resolveSkillTrust(output, [{ org: "c", trustedOrg: "b" }], leftOut);
+
+    assert.equal(output.skills[0].source.url, "https://github.com/b/repo.git");
+    assert.deepEqual(
+      output.skills[0].approvals.map((a) => a.organizationId),
+      ["b"],
+    );
+  });
+
   function skillWithApproval(
     skillId: string,
     organizationId: string,
@@ -1640,6 +1639,8 @@ describe("installUrl auto-generation (plugins)", () => {
       },
       "acme",
       output,
+      undefined,
+      emptyRivals(),
     );
     const cfg = output.plugins[0].approvals[0].installConfigs[0];
     assert.equal(
@@ -1659,6 +1660,8 @@ describe("installUrl auto-generation (plugins)", () => {
       },
       "acme",
       output,
+      undefined,
+      emptyRivals(),
     );
     const cfg = output.plugins[0].approvals[0].installConfigs[0];
     assert.equal(cfg.installUrl, "custom://explicit");
@@ -1675,6 +1678,8 @@ describe("installUrl auto-generation (plugins)", () => {
       },
       "acme",
       output,
+      undefined,
+      emptyRivals(),
     );
     const cfg = output.plugins[0].approvals[0].installConfigs[0];
     assert.equal(cfg.installUrl, undefined);
@@ -1708,6 +1713,7 @@ describe("installUrl auto-generation (agents)", () => {
       },
       "acme",
       output,
+      emptyRivals(),
     );
     const cfg = output.agents[0].approvals[0].installConfigs[0];
     assert.equal(
@@ -1727,6 +1733,7 @@ describe("installUrl auto-generation (agents)", () => {
       },
       "acme",
       output,
+      emptyRivals(),
     );
     const cfg = output.agents[0].approvals[0].installConfigs[0];
     assert.equal(cfg.installUrl, "custom://explicit");
@@ -1743,6 +1750,7 @@ describe("installUrl auto-generation (agents)", () => {
       },
       "acme",
       output,
+      emptyRivals(),
     );
     const cfg = output.agents[0].approvals[0].installConfigs[0];
     assert.equal(cfg.installUrl, undefined);
@@ -1776,6 +1784,7 @@ describe("installUrl auto-generation (skills)", () => {
       },
       "acme",
       output,
+      emptyRivals(),
     );
     resolveSkillInstallUrls(output);
     const cfg = output.skills[0].approvals[0].installConfigs[0];
@@ -1796,6 +1805,7 @@ describe("installUrl auto-generation (skills)", () => {
       },
       "acme",
       output,
+      emptyRivals(),
     );
     // Simulate glob expansion replacing the base entry with a sub-skill entry
     output.skills[0].skillId = "io.github.mattpocock/test";
@@ -1818,6 +1828,7 @@ describe("installUrl auto-generation (skills)", () => {
       },
       "acme",
       output,
+      emptyRivals(),
     );
     resolveSkillInstallUrls(output);
     const cfg = output.skills[0].approvals[0].installConfigs[0];
@@ -1835,6 +1846,7 @@ describe("installUrl auto-generation (skills)", () => {
       },
       "acme",
       output,
+      emptyRivals(),
     );
     resolveSkillInstallUrls(output);
     const cfg = output.skills[0].approvals[0].installConfigs[0];
@@ -3146,6 +3158,27 @@ describe("resolveMcpTrust", () => {
 });
 
 describe("resolvePluginTrust", () => {
+  it("does not put back an organization settling left out", () => {
+    const output = emptyOutput();
+    output.plugins = [pluginWithApproval("io.example/p", "b")];
+
+    resolvePluginTrust(
+      output,
+      [{ org: "c", trustedOrg: "b" }],
+      [
+        {
+          id: "io.example/p",
+          organizationId: "c",
+          source: { url: "https://github.com/fork/repo.git" },
+          keptOrganizationId: "b",
+          keptSource: { url: "https://github.com/b/repo.git" },
+        },
+      ],
+    );
+
+    assert.equal(output.plugins[0].approvals.length, 1);
+  });
+
   function pluginWithApproval(
     pluginId: string,
     organizationId: string,
@@ -3266,6 +3299,27 @@ describe("resolvePluginTrust", () => {
 });
 
 describe("resolveAgentTrust", () => {
+  it("does not put back an organization settling left out", () => {
+    const output = emptyOutput();
+    output.agents = [agentWithApproval("io.example/a", "b")];
+
+    resolveAgentTrust(
+      output,
+      [{ org: "c", trustedOrg: "b" }],
+      [
+        {
+          id: "io.example/a",
+          organizationId: "c",
+          source: { url: "https://github.com/fork/repo.git" },
+          keptOrganizationId: "b",
+          keptSource: { url: "https://github.com/b/repo.git" },
+        },
+      ],
+    );
+
+    assert.equal(output.agents[0].approvals.length, 1);
+  });
+
   function agentWithApproval(
     agentId: string,
     organizationId: string,
@@ -3444,6 +3498,7 @@ describe("expandMarketplaceApprovals", () => {
           },
         ],
         output,
+        emptyRivals(),
       );
 
       assert.equal(output.plugins.length, 1);
@@ -3464,7 +3519,7 @@ describe("expandMarketplaceApprovals", () => {
 
   it("does nothing when there are no pending marketplaces", () => {
     const output = emptyOutput();
-    expandMarketplaceApprovals([], output);
+    expandMarketplaceApprovals([], output, emptyRivals());
     assert.equal(output.plugins.length, 0);
   });
 
@@ -3501,6 +3556,7 @@ describe("expandMarketplaceApprovals", () => {
             },
           ],
           output,
+          emptyRivals(),
         );
       });
 
@@ -3545,6 +3601,7 @@ describe("expandMarketplaceApprovals", () => {
           },
         ],
         output,
+        emptyRivals(),
       );
 
       assert.deepEqual(
@@ -3596,6 +3653,8 @@ describe("expandMarketplaceApprovals", () => {
         },
         "google",
         output,
+        undefined,
+        emptyRivals(),
       );
 
       expandMarketplaceApprovals(
@@ -3609,6 +3668,7 @@ describe("expandMarketplaceApprovals", () => {
           },
         ],
         output,
+        emptyRivals(),
       );
 
       assert.equal(output.plugins.length, 1);
@@ -3656,6 +3716,7 @@ describe("expandMarketplaceApprovals", () => {
             },
           ],
           output,
+          emptyRivals(),
         );
       } finally {
         for (const [key, value] of Object.entries(savedEnv)) {
@@ -3704,10 +3765,13 @@ describe("expandMarketplaceApprovals", () => {
           date: "2026-08-01",
           source: {
             url: "https://github.com/gemini-cli-extensions/bigquery-data-analytics.git",
+            ref: "1.0.0",
           },
         },
         "acme",
         output,
+        undefined,
+        emptyRivals(),
       );
 
       expandMarketplaceApprovals(
@@ -3721,6 +3785,7 @@ describe("expandMarketplaceApprovals", () => {
           },
         ],
         output,
+        emptyRivals(),
       );
 
       assert.equal(output.plugins.length, 1);
@@ -3753,7 +3818,7 @@ describe("addSandboxExtensionApproval", () => {
 
   it("records a pending repository rather than a published entry", () => {
     const pending: PendingSandboxExtension[] = [];
-    addSandboxExtensionApproval(approvalData, "acme", pending);
+    addSandboxExtensionApproval(approvalData, "acme", pending, emptyRivals());
 
     assert.equal(pending.length, 1);
     assert.equal(pending[0].sandboxExtensionId, "io.github.acme/kits");
@@ -3762,19 +3827,36 @@ describe("addSandboxExtensionApproval", () => {
     assert.equal(pending[0].approvals[0].organizationId, "acme");
   });
 
-  // Sandbox extension approvals carry no installConfigs at all — nothing about
-  // installing one is tool-specific.
-  it("produces an approval with no installConfigs field", () => {
+  it("publishes installConfigs as [] when the approval has none", () => {
     const pending: PendingSandboxExtension[] = [];
-    addSandboxExtensionApproval(approvalData, "acme", pending);
+    addSandboxExtensionApproval(approvalData, "acme", pending, emptyRivals());
 
-    assert.ok(!("installConfigs" in pending[0].approvals[0]));
+    assert.deepEqual(pending[0].approvals[0].installConfigs, []);
+  });
+
+  it("copies the approval's installConfigs", () => {
+    const pending: PendingSandboxExtension[] = [];
+    addSandboxExtensionApproval(
+      { ...approvalData, installConfigs: [{ tool: "enclave" }] },
+      "acme",
+      pending,
+      emptyRivals(),
+    );
+
+    assert.deepEqual(pending[0].approvals[0].installConfigs, [
+      { tool: "enclave" },
+    ]);
   });
 
   it("merges approvals from several vendors onto one repository", () => {
     const pending: PendingSandboxExtension[] = [];
-    addSandboxExtensionApproval(approvalData, "acme", pending);
-    addSandboxExtensionApproval(approvalData, "other-org", pending);
+    addSandboxExtensionApproval(approvalData, "acme", pending, emptyRivals());
+    addSandboxExtensionApproval(
+      approvalData,
+      "other-org",
+      pending,
+      emptyRivals(),
+    );
 
     assert.equal(pending.length, 1);
     assert.deepEqual(
@@ -3785,7 +3867,7 @@ describe("addSandboxExtensionApproval", () => {
 
   it("keeps different repositories apart", () => {
     const pending: PendingSandboxExtension[] = [];
-    addSandboxExtensionApproval(approvalData, "acme", pending);
+    addSandboxExtensionApproval(approvalData, "acme", pending, emptyRivals());
     addSandboxExtensionApproval(
       {
         sandboxExtensionId: "io.github.other/kits",
@@ -3794,30 +3876,37 @@ describe("addSandboxExtensionApproval", () => {
       },
       "acme",
       pending,
+      emptyRivals(),
     );
 
     assert.equal(pending.length, 2);
   });
 
-  it("keeps the first-collected source when vendors disagree", () => {
+  it("sets an approval with a different source aside", () => {
     const pending: PendingSandboxExtension[] = [];
-    addSandboxExtensionApproval(approvalData, "acme", pending);
+    const rivals = emptyRivals();
+    addSandboxExtensionApproval(approvalData, "acme", pending, rivals);
     addSandboxExtensionApproval(
       { ...approvalData, source: { url: "https://github.com/fork/kits.git" } },
       "other-org",
       pending,
+      rivals,
     );
 
     assert.equal(pending.length, 1);
     assert.equal(pending[0].source.url, "https://github.com/acme/kits.git");
-    assert.equal(pending[0].approvals.length, 2);
+    assert.deepEqual(
+      pending[0].approvals.map((a) => a.organizationId),
+      ["acme"],
+    );
+    assert.equal(rivals.sandboxExtensions.get("io.github.acme/kits").length, 1);
   });
 
   it("produces a stable configHash", () => {
     const a: PendingSandboxExtension[] = [];
     const b: PendingSandboxExtension[] = [];
-    addSandboxExtensionApproval(approvalData, "acme", a);
-    addSandboxExtensionApproval(approvalData, "acme", b);
+    addSandboxExtensionApproval(approvalData, "acme", a, emptyRivals());
+    addSandboxExtensionApproval(approvalData, "acme", b, emptyRivals());
 
     assert.equal(a[0].approvals[0].configHash, b[0].approvals[0].configHash);
   });
@@ -3825,14 +3914,205 @@ describe("addSandboxExtensionApproval", () => {
   it("produces a different configHash when the ref changes", () => {
     const a: PendingSandboxExtension[] = [];
     const b: PendingSandboxExtension[] = [];
-    addSandboxExtensionApproval(approvalData, "acme", a);
+    addSandboxExtensionApproval(approvalData, "acme", a, emptyRivals());
     addSandboxExtensionApproval(
       { ...approvalData, source: { ...approvalData.source, ref: "v1.2.0" } },
       "acme",
       b,
+      emptyRivals(),
     );
 
     assert.notEqual(a[0].approvals[0].configHash, b[0].approvals[0].configHash);
+  });
+});
+
+describe("addSandboxExtensionApproval — image approvals", () => {
+  const imageApproval: SandboxExtensionApprovalData = {
+    sandboxExtensionId: "io.docker/sbx/claude",
+    date: "2026-12-08",
+    format: "docker-kit-v3",
+    source: { image: "docker.io/sbx/claude", tag: "latest" },
+  };
+
+  it("records a pending kit image with its format", () => {
+    const pending: PendingSandboxApproval[] = [];
+    addSandboxExtensionApproval(
+      imageApproval,
+      "docker",
+      pending,
+      emptyRivals(),
+    );
+
+    assert.deepEqual(pending, [
+      {
+        sandboxExtensionId: "io.docker/sbx/claude",
+        format: "docker-kit-v3",
+        source: { image: "docker.io/sbx/claude", tag: "latest" },
+        approvals: [
+          {
+            organizationId: "docker",
+            date: "2026-12-08",
+            configHash: pending[0].approvals[0].configHash,
+            installConfigs: [],
+          },
+        ],
+      },
+    ]);
+  });
+
+  it("copies an image approval's installConfigs", () => {
+    const pending: PendingSandboxApproval[] = [];
+    addSandboxExtensionApproval(
+      { ...imageApproval, installConfigs: [{ tool: "docker-sandboxes" }] },
+      "docker",
+      pending,
+      emptyRivals(),
+    );
+    assert.deepEqual(pending[0].approvals[0].installConfigs, [
+      { tool: "docker-sandboxes" },
+    ]);
+  });
+
+  it("records no format on a git approval", () => {
+    const pending: PendingSandboxApproval[] = [];
+    addSandboxExtensionApproval(
+      {
+        sandboxExtensionId: "io.github.acme/kits",
+        date: "2026-09-09",
+        source: { url: "https://github.com/acme/kits.git" },
+      },
+      "acme",
+      pending,
+      emptyRivals(),
+    );
+    assert.ok(!("format" in pending[0]));
+  });
+
+  it("sets a repository approval aside when the id was approved by image", () => {
+    const pending: PendingSandboxApproval[] = [];
+    const rivals = emptyRivals();
+    addSandboxExtensionApproval(imageApproval, "docker", pending, rivals);
+    addSandboxExtensionApproval(
+      {
+        sandboxExtensionId: "io.docker/sbx/claude",
+        date: "2026-12-08",
+        source: { url: "https://github.com/docker/kits.git" },
+      },
+      "other-org",
+      pending,
+      rivals,
+    );
+    assert.equal(pending.length, 1);
+    assert.equal(pending[0].format, "docker-kit-v3");
+    assert.deepEqual(
+      pending[0].approvals.map((a) => a.organizationId),
+      ["docker"],
+    );
+    assert.equal(
+      rivals.sandboxExtensions.get("io.docker/sbx/claude").length,
+      1,
+    );
+  });
+
+  it("produces a different configHash when the tag changes", () => {
+    const a: PendingSandboxApproval[] = [];
+    const b: PendingSandboxApproval[] = [];
+    addSandboxExtensionApproval(imageApproval, "docker", a, emptyRivals());
+    addSandboxExtensionApproval(
+      {
+        ...imageApproval,
+        format: "docker-kit-v3",
+        source: { image: "docker.io/sbx/claude", tag: "1.1.0" },
+      },
+      "docker",
+      b,
+      emptyRivals(),
+    );
+    assert.notEqual(a[0].approvals[0].configHash, b[0].approvals[0].configHash);
+  });
+});
+
+describe("settleSandboxRivals", () => {
+  it("gives the format back when an earlier image approval wins over a repository", () => {
+    const pending: PendingSandboxApproval[] = [];
+    const rivals = emptyRivals();
+    addSandboxExtensionApproval(
+      {
+        sandboxExtensionId: "io.docker/sbx/claude",
+        date: "2026-12-09",
+        source: { url: "https://github.com/docker/kits.git" },
+      },
+      "other-org",
+      pending,
+      rivals,
+    );
+    addSandboxExtensionApproval(
+      {
+        sandboxExtensionId: "io.docker/sbx/claude",
+        date: "2026-12-08",
+        format: "docker-kit-v3",
+        source: { image: "docker.io/sbx/claude", tag: "latest" },
+      },
+      "docker",
+      pending,
+      rivals,
+    );
+
+    const leftOut = settleSandboxRivals(pending, rivals.sandboxExtensions);
+
+    assert.deepEqual(pending, [
+      {
+        sandboxExtensionId: "io.docker/sbx/claude",
+        format: "docker-kit-v3",
+        source: { image: "docker.io/sbx/claude", tag: "latest" },
+        approvals: [
+          {
+            organizationId: "docker",
+            date: "2026-12-08",
+            configHash: pending[0].approvals[0].configHash,
+            installConfigs: [],
+          },
+        ],
+      },
+    ]);
+    assert.deepEqual(
+      leftOut.map((l) => [l.organizationId, l.keptOrganizationId]),
+      [["other-org", "docker"]],
+    );
+  });
+
+  it("keeps a repository that wins without a format", () => {
+    const pending: PendingSandboxApproval[] = [];
+    const rivals = emptyRivals();
+    addSandboxExtensionApproval(
+      {
+        sandboxExtensionId: "io.github.acme/kits",
+        date: "2026-09-09",
+        source: { url: "https://github.com/acme/kits.git", ref: "v1" },
+      },
+      "acme",
+      pending,
+      rivals,
+    );
+    addSandboxExtensionApproval(
+      {
+        sandboxExtensionId: "io.github.acme/kits",
+        date: "2026-12-08",
+        format: "docker-kit-v3",
+        source: { image: "docker.io/acme/kits", tag: "latest" },
+      },
+      "docker",
+      pending,
+      rivals,
+    );
+
+    settleSandboxRivals(pending, rivals.sandboxExtensions);
+
+    assert.ok(!("format" in pending[0]));
+    assert.deepEqual(pending[0].source, {
+      url: "https://github.com/acme/kits.git",
+      ref: "v1",
+    });
   });
 });
 
@@ -3856,18 +4136,56 @@ describe("resolveSandboxExtensionTrust", () => {
 
   const trusts: TrustEntry[] = [{ org: "acme", trustedOrg: "google" }];
 
+  // Sandbox approvals are settled per repository, before expansion, so the
+  // left-out id is the prefix the extensions' ids start with.
+  it("does not put back an organization left out of the repository", () => {
+    const output = emptyOutput();
+    output.sandboxTools = [
+      entry("io.github.g/kits/tools/a", "sandbox", [
+        {
+          organizationId: "google",
+          date: "2026-09-09",
+          configHash: "h1",
+          installConfigs: [],
+        },
+      ]),
+    ];
+
+    resolveSandboxExtensionTrust(output, trusts, [
+      {
+        id: "io.github.g/kits",
+        organizationId: "acme",
+        source: { url: "https://github.com/fork/repo.git" },
+        keptOrganizationId: "google",
+        keptSource: { url: "https://github.com/acme/kits.git" },
+      },
+    ]);
+
+    assert.equal(output.sandboxTools[0].approvals.length, 1);
+  });
+
   // One approval yields both kinds, so the single trust flag has to reach both
   // published lists.
   it("derives approvals across both kinds", () => {
     const output = emptyOutput();
     output.sandboxTools = [
       entry("io.github.g/kits/tools/a", "sandbox", [
-        { organizationId: "google", date: "2026-09-09", configHash: "h1" },
+        {
+          organizationId: "google",
+          date: "2026-09-09",
+          configHash: "h1",
+          installConfigs: [],
+        },
       ]),
     ];
     output.sandboxFeatures = [
       entry("io.github.g/kits/features/b", "mixin", [
-        { organizationId: "google", date: "2026-09-09", configHash: "h1" },
+        {
+          organizationId: "google",
+          date: "2026-09-09",
+          configHash: "h1",
+          installConfigs: [],
+        },
       ]),
     ];
 
@@ -3884,8 +4202,18 @@ describe("resolveSandboxExtensionTrust", () => {
     const output = emptyOutput();
     output.sandboxTools = [
       entry("io.github.g/kits/tools/a", "sandbox", [
-        { organizationId: "google", date: "2026-09-09", configHash: "h1" },
-        { organizationId: "acme", date: "2026-09-01", configHash: "h2" },
+        {
+          organizationId: "google",
+          date: "2026-09-09",
+          configHash: "h1",
+          installConfigs: [],
+        },
+        {
+          organizationId: "acme",
+          date: "2026-09-01",
+          configHash: "h2",
+          installConfigs: [],
+        },
       ]),
     ];
 
@@ -3902,6 +4230,7 @@ describe("resolveSandboxExtensionTrust", () => {
           organizationId: "google",
           date: "2026-09-09",
           configHash: "h1",
+          installConfigs: [],
           viaTrust: "someone-else",
         },
       ]),
@@ -3912,6 +4241,34 @@ describe("resolveSandboxExtensionTrust", () => {
     assert.equal(output.sandboxTools[0].approvals.length, 1);
   });
 
+  // As skill and agent trust do: the trusted org's tools aren't the
+  // trusting org's, so the derived approval names the trusting org's own.
+  it("gives a derived approval the trusting organization's own tools", () => {
+    const output = emptyOutput();
+    output.tools = [
+      { id: "acme-ide", name: "Acme IDE", organizationId: "acme" },
+      { id: "acme-cli", name: "Acme CLI", organizationId: "acme" },
+      { id: "google-ide", name: "Google IDE", organizationId: "google" },
+    ];
+    output.sandboxTools = [
+      entry("io.github.g/kits/tools/a", "sandbox", [
+        {
+          organizationId: "google",
+          date: "2026-09-09",
+          configHash: "h1",
+          installConfigs: [{ tool: "google-ide" }],
+        },
+      ]),
+    ];
+
+    resolveSandboxExtensionTrust(output, trusts);
+
+    assert.deepEqual(output.sandboxTools[0].approvals[1].installConfigs, [
+      { tool: "acme-ide" },
+      { tool: "acme-cli" },
+    ]);
+  });
+
   it("leaves entries the trusted org never approved alone", () => {
     const output = emptyOutput();
     output.sandboxTools = [
@@ -3920,6 +4277,7 @@ describe("resolveSandboxExtensionTrust", () => {
           organizationId: "someone-else",
           date: "2026-09-09",
           configHash: "h1",
+          installConfigs: [],
         },
       ]),
     ];
@@ -3927,6 +4285,85 @@ describe("resolveSandboxExtensionTrust", () => {
     resolveSandboxExtensionTrust(output, trusts);
 
     assert.equal(output.sandboxTools[0].approvals.length, 1);
+  });
+});
+
+describe("buildToolSandboxView", () => {
+  function entries(): SandboxEntry[] {
+    return [
+      {
+        sandboxExtensionId: "io.docker/sbx/claude",
+        format: "docker-kit-v3",
+        kind: "workload",
+        name: "Claude",
+        extensionName: "claude",
+        description: "",
+        source: {
+          image: "docker.io/sbx/claude",
+          tag: "latest",
+          digest: "sha256:aaa",
+          pinned: false,
+        },
+        contentHash: "sha256:aaa",
+        latestHash: "sha256:aaa",
+        approvals: [
+          {
+            organizationId: "docker",
+            date: "2026-12-08",
+            configHash: "h1",
+            installConfigs: [{ tool: "docker-sandboxes" }, { tool: "narwhal" }],
+          },
+          {
+            organizationId: "other",
+            date: "2026-12-09",
+            configHash: "h2",
+            installConfigs: [],
+          },
+        ],
+      },
+      {
+        sandboxExtensionId: "io.github.acme/kits/tools/openclaw",
+        kind: "sandbox",
+        name: "OpenClaw",
+        extensionName: "openclaw",
+        description: "",
+        source: {
+          url: "https://github.com/acme/kits.git",
+          path: "tools/openclaw",
+        },
+        contentHash: "abc",
+        approvals: [
+          {
+            organizationId: "acme",
+            date: "2026-09-09",
+            configHash: "h3",
+            installConfigs: [],
+          },
+        ],
+      },
+    ];
+  }
+
+  it("only includes entries with an approval for the tool", () => {
+    const view = buildToolSandboxView("docker-sandboxes", entries());
+    assert.deepEqual(
+      view.map((e) => e.sandboxExtensionId),
+      ["io.docker/sbx/claude"],
+    );
+  });
+
+  it("strips other tools' installConfigs and keeps every approval", () => {
+    const view = buildToolSandboxView("docker-sandboxes", entries());
+    assert.equal(view[0].approvals.length, 2);
+    assert.deepEqual(view[0].approvals[0].installConfigs, [
+      { tool: "docker-sandboxes" },
+    ]);
+  });
+
+  it("does not mutate the input", () => {
+    const original = entries();
+    buildToolSandboxView("docker-sandboxes", original);
+    assert.equal(original[0].approvals[0].installConfigs.length, 2);
   });
 });
 
@@ -3992,7 +4429,12 @@ describe("buildOrgEntryView — sandbox extensions", () => {
         source: { url: "https://github.com/g/kits.git", path: "tools/a" },
         contentHash: "aaaaaaaaaaaa",
         approvals: [
-          { organizationId: "acme", date: "2026-09-09", configHash: "h1" },
+          {
+            organizationId: "acme",
+            date: "2026-09-09",
+            configHash: "h1",
+            installConfigs: [],
+          },
         ],
       },
       {
@@ -4004,7 +4446,12 @@ describe("buildOrgEntryView — sandbox extensions", () => {
         source: { url: "https://github.com/g/kits.git", path: "tools/b" },
         contentHash: "bbbbbbbbbbbb",
         approvals: [
-          { organizationId: "other", date: "2026-09-09", configHash: "h2" },
+          {
+            organizationId: "other",
+            date: "2026-09-09",
+            configHash: "h2",
+            installConfigs: [],
+          },
         ],
       },
     ];
@@ -4190,14 +4637,11 @@ describe("publishOrgMarketplaces", () => {
     };
   }
 
-  function publishQuietly(
-    output: ConsolidatedOutput,
-    mismatches: Set<string> = new Set(),
-  ) {
+  function publishQuietly(output: ConsolidatedOutput) {
     const originalWarn = console.warn;
     console.warn = () => {};
     try {
-      return publishOrgMarketplaces(output, mismatches);
+      return publishOrgMarketplaces(output);
     } finally {
       console.warn = originalWarn;
     }
@@ -4221,15 +4665,156 @@ describe("publishOrgMarketplaces", () => {
   it("records an empty listing for a plugin no file carries", () => {
     const output = outputWith([
       pluginEntry("io.github.acme/has space", ["acme"]),
-      pluginEntry("io.github.acme/two", ["acme", "other"]),
     ]);
-    const files = publishQuietly(
-      output,
-      new Set(["io.github.acme/two::acme", "io.github.acme/two::other"]),
-    );
+    const files = publishQuietly(output);
 
     assert.equal(files.size, 0);
     assert.deepEqual(output.plugins[0].publishedMarketplaces, []);
-    assert.deepEqual(output.plugins[1].publishedMarketplaces, []);
+  });
+});
+
+// Collects one organization's skills as consolidation does (files read by
+// validateVendorFiles, glob expanded, duplicate ids settled) and returns the
+// entry published for `id`, once with the files listed in the filesystem's
+// order and once reversed, so a winner can't depend on that order.
+describe("one organization's glob and single path producing the same skill id", () => {
+  function skillRepo(root: string, name: string, skills: string[]): string {
+    const dir = join(root, name);
+    for (const skill of skills) {
+      mkdirSync(join(dir, "skills", skill), { recursive: true });
+      writeFileSync(
+        join(dir, "skills", skill, "SKILL.md"),
+        `---\nname: ${skill}\ndescription: ${skill}.\n---\n`,
+      );
+    }
+    execSync(
+      "git init -q -b main && git add -A && git -c user.email=t@t -c user.name=t commit -q -m skills",
+      { cwd: dir, stdio: "pipe" },
+    );
+    return `file://${dir}`;
+  }
+
+  function publishedEntry(
+    root: string,
+    approvals: Record<string, SkillApprovalData>,
+    id: string,
+  ): SkillEntry[] {
+    const vendor = join(root, "vendor");
+    mkdirSync(join(vendor, "skills"), { recursive: true });
+    writeFileSync(
+      join(vendor, "organization.json"),
+      JSON.stringify({
+        id: "acme",
+        name: "Acme",
+        description: "Test vendor",
+        website: "https://acme.com",
+        tools: [{ id: "tool-a", name: "Tool A" }],
+      }),
+    );
+    for (const [file, data] of Object.entries(approvals)) {
+      writeFileSync(join(vendor, "skills", file), JSON.stringify(data));
+    }
+
+    const listed = fs.readdirSync;
+    const published: SkillEntry[] = [];
+    const { log, warn } = console;
+    console.log = () => {};
+    console.warn = () => {};
+    try {
+      for (const reversed of [false, true]) {
+        fs.readdirSync = ((...args: Parameters<typeof listed>) => {
+          const names = listed(...args);
+          return reversed ? [...names].reverse() : names;
+        }) as typeof listed;
+        syncBuiltinESMExports();
+        const result = validateVendorFiles(vendor, "acme");
+        assert.deepEqual(result.errors, []);
+        const output = emptyOutput();
+        for (const { data } of result.skillApprovals) {
+          addSkillApproval(
+            data as SkillApprovalData,
+            "acme",
+            output,
+            emptyRivals(),
+          );
+        }
+        const { entries } = settleDuplicateIds(
+          enrichSkillMetadata(output.skills),
+          (e) => e.skillId,
+        );
+        published.push(...entries.filter((e) => e.skillId === id));
+      }
+    } finally {
+      fs.readdirSync = listed;
+      syncBuiltinESMExports();
+      console.log = log;
+      console.warn = warn;
+    }
+    return published;
+  }
+
+  it("publishes the approval read first, the single path's, from the same source", () => {
+    const root = mkdtempSync(join(tmpdir(), "same-org-same-source-"));
+    try {
+      const url = skillRepo(root, "skills", ["pdf", "docs"]);
+      const published = publishedEntry(
+        root,
+        {
+          "io.example.json": {
+            skillId: "io.example",
+            date: "2026-01-01",
+            source: { url, path: "skills/*" },
+          },
+          "io.example--pdf.json": {
+            skillId: "io.example/pdf",
+            date: "2026-02-01",
+            source: { url, path: "skills/pdf" },
+            installConfigs: [{ tool: "tool-a" }],
+          },
+        },
+        "io.example/pdf",
+      );
+      assert.equal(published.length, 2);
+      for (const entry of published) {
+        assert.equal(entry.approvals.length, 1);
+        assert.equal(entry.approvals[0].date, "2026-02-01");
+        assert.deepEqual(entry.approvals[0].installConfigs, [
+          { tool: "tool-a" },
+        ]);
+      }
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  it("keeps the source read first, the single path's, from different sources on the same date", () => {
+    const root = mkdtempSync(join(tmpdir(), "same-org-other-source-"));
+    try {
+      const globUrl = skillRepo(root, "collection", ["pdf", "docs"]);
+      const singleUrl = skillRepo(root, "pdf", ["pdf"]);
+      const published = publishedEntry(
+        root,
+        {
+          "io.example.json": {
+            skillId: "io.example",
+            date: "2026-01-01",
+            source: { url: globUrl, path: "skills/*" },
+          },
+          "io.example--pdf.json": {
+            skillId: "io.example/pdf",
+            date: "2026-01-01",
+            source: { url: singleUrl, path: "skills/pdf" },
+          },
+        },
+        "io.example/pdf",
+      );
+      assert.equal(published.length, 2);
+      for (const entry of published) {
+        assert.equal(entry.source.url, singleUrl);
+        assert.equal(entry.source.path, "skills/pdf");
+      }
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
   });
 });

@@ -1,5 +1,7 @@
+// Matches the name, description and id, and a plugin's keywords, which the
+// website shows as tags.
 export function filterByNameDescId<
-  T extends { name: string; description: string },
+  T extends { name: string; description: string; keywords?: string[] },
 >(items: T[], search: string, getId: (item: T) => string): T[] {
   const q = search.toLowerCase();
   return items
@@ -7,7 +9,8 @@ export function filterByNameDescId<
       (item) =>
         item.name.toLowerCase().includes(q) ||
         item.description.toLowerCase().includes(q) ||
-        getId(item).toLowerCase().includes(q),
+        getId(item).toLowerCase().includes(q) ||
+        (item.keywords ?? []).some((k) => k.toLowerCase().includes(q)),
     )
     .sort((a, b) => a.name.localeCompare(b.name));
 }
@@ -38,8 +41,7 @@ export function filterByOrgs<
 
 // Keeps the entries with an approval that installs into the tool, the same
 // test buildToolEntryView in src/consolidate.ts applies to write
-// tools/<id>.json. Sandbox extensions don't fit the type: their approvals
-// have no installConfigs, so no tool's page lists them.
+// tools/<id>.json.
 export function filterByTool<
   T extends { approvals: { installConfigs: { tool: string }[] }[] },
 >(items: T[], toolId: string): T[] {

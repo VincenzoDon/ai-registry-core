@@ -1,6 +1,7 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, writeFileSync, mkdirSync, rmSync } from "node:fs";
+import fs, { mkdtempSync, writeFileSync, mkdirSync, rmSync } from "node:fs";
+import { syncBuiltinESMExports } from "node:module";
 import { join } from "node:path";
 import { execSync } from "node:child_process";
 import { tmpdir } from "node:os";
@@ -563,6 +564,49 @@ describe("validateVendorData — skill approvals", () => {
     });
     assert.equal(result.valid, false);
     assert.ok(result.errors.some((e) => e.includes("explicit installUrl")));
+  });
+
+  it("fails when two paths of an array end in the same folder name", () => {
+    const result = validateVendorData(validOrg, [], {
+      skillApprovals: [
+        {
+          file: "io.example.json",
+          data: {
+            skillId: "io.example",
+            date: "2026-06-01",
+            source: {
+              url: "https://github.com/example/skills.git",
+              path: ["a/foo", "b/foo"],
+            },
+          },
+        },
+      ],
+    });
+    assert.equal(result.valid, false);
+    assert.ok(
+      result.errors.some((e) =>
+        e.includes('more than one path ending in "foo"'),
+      ),
+    );
+  });
+
+  it("allows an array of globs, whose clashes only show at expansion", () => {
+    const result = validateVendorData(validOrg, [], {
+      skillApprovals: [
+        {
+          file: "io.example.json",
+          data: {
+            skillId: "io.example",
+            date: "2026-06-01",
+            source: {
+              url: "https://github.com/example/skills.git",
+              path: ["skills/engineering/*", "skills/misc/*"],
+            },
+          },
+        },
+      ],
+    });
+    assert.equal(result.valid, true);
   });
 
   it("allows a multi-path source with prefix-based installConfigs", () => {
@@ -1709,6 +1753,37 @@ describe("readApprovalDir", () => {
     }
   });
 
+  it("reads files in name order, not the order the filesystem lists them in", () => {
+    const dir = mkdtempSync(join(tmpdir(), "approval-dir-"));
+    mkdirSync(join(dir, "skills"));
+    const names = [
+      "io.example.json",
+      "io.example--pdf.json",
+      "io.example--b.json",
+      "io.example--a.json",
+      "io.example--z.json",
+    ];
+    for (const name of names) {
+      writeFileSync(join(dir, "skills", name), "{}");
+    }
+    const listed = fs.readdirSync;
+    fs.readdirSync = ((path: string) =>
+      listed(path).reverse()) as unknown as typeof listed;
+    syncBuiltinESMExports();
+    try {
+      const result = readApprovalDir(dir, "skills");
+      assert.ok("entries" in result);
+      assert.deepEqual(
+        result.entries.map((e) => e.file),
+        [...names].sort(),
+      );
+    } finally {
+      fs.readdirSync = listed;
+      syncBuiltinESMExports();
+      rmSync(dir, { recursive: true });
+    }
+  });
+
   it("returns { entries: [] } when the directory doesn't exist", () => {
     const dir = mkdtempSync(join(tmpdir(), "approval-dir-"));
     try {
@@ -1863,18 +1938,6 @@ describe("validateSandboxExtensionApproval", () => {
     assert.equal(result.valid, false);
   });
 
-  // Nothing about installing a sandbox extension is tool-specific, so an
-  // approval that names a tool is stating something the registry can't publish.
-  it("rejects installConfigs", () => {
-    const result = validateSandboxExtensionApproval({
-      sandboxExtensionId: "io.github.acme/kits",
-      date: "2026-09-09",
-      source: { url: "https://github.com/acme/kits.git" },
-      installConfigs: [{ tool: "enclave" }],
-    });
-    assert.equal(result.valid, false);
-  });
-
   it("rejects a missing source", () => {
     const result = validateSandboxExtensionApproval({
       sandboxExtensionId: "io.github.acme/kits",
@@ -1890,6 +1953,151 @@ describe("validateSandboxExtensionApproval", () => {
       source: { url: "https://github.com/acme/kits.git", ref: "" },
     });
     assert.equal(result.valid, false);
+  });
+});
+
+// A Docker Sandbox Kit is approved by its published image, read from Docker
+// Hub, and the image and tag both end up in a copy-paste `sbx` command.
+describe("validateSandboxExtensionApproval — installConfigs", () => {
+  const git = {
+    sandboxExtensionId: "io.github.acme/kits",
+    date: "2026-09-09",
+    source: { url: "https://github.com/acme/kits.git" },
+  };
+  const image = {
+    sandboxExtensionId: "io.docker/sbx/claude",
+    date: "2026-12-08",
+    format: "docker-kit-v3",
+    source: { image: "docker.io/sbx/claude", tag: "latest" },
+  };
+
+  it("accepts installConfigs on a git approval", () => {
+    const result = validateSandboxExtensionApproval({
+      ...git,
+      installConfigs: [{ tool: "enclave" }],
+    });
+    assert.equal(result.valid, true, result.errors.join("\n"));
+  });
+
+  it("accepts installConfigs on an image approval", () => {
+    const result = validateSandboxExtensionApproval({
+      ...image,
+      installConfigs: [{ tool: "docker-sandboxes" }, { tool: "narwhal" }],
+    });
+    assert.equal(result.valid, true, result.errors.join("\n"));
+  });
+
+  // The enclave and sbx commands are built by the website, never written in
+  // an approval.
+  it("rejects an installUrl", () => {
+    const result = validateSandboxExtensionApproval({
+      ...image,
+      installConfigs: [
+        { tool: "docker-sandboxes", installUrl: "sbx://install" },
+      ],
+    });
+    assert.equal(result.valid, false);
+  });
+
+  it("rejects an installConfig without a tool", () => {
+    const result = validateSandboxExtensionApproval({
+      ...git,
+      installConfigs: [{}],
+    });
+    assert.equal(result.valid, false);
+  });
+});
+
+describe("validateSandboxExtensionApproval — image source", () => {
+  function imageApproval(
+    source: Record<string, unknown>,
+    extra: Record<string, unknown> = { format: "docker-kit-v3" },
+  ) {
+    return {
+      sandboxExtensionId: "io.docker/sbx/claude",
+      date: "2026-12-08",
+      ...extra,
+      source,
+    };
+  }
+
+  it("accepts the image approval Docker's vendor repository publishes", () => {
+    const result = validateSandboxExtensionApproval(
+      imageApproval({ image: "docker.io/sbx/claude", tag: "latest" }),
+    );
+    assert.deepEqual(result.errors, []);
+    assert.equal(result.valid, true);
+  });
+
+  it("requires format for an image source", () => {
+    const result = validateSandboxExtensionApproval(
+      imageApproval({ image: "docker.io/sbx/claude", tag: "latest" }, {}),
+    );
+    assert.equal(result.valid, false);
+  });
+
+  it("rejects a git source with format docker-kit-v3", () => {
+    const result = validateSandboxExtensionApproval(
+      imageApproval({ url: "https://github.com/acme/kits.git" }),
+    );
+    assert.equal(result.valid, false);
+  });
+
+  it("rejects an unknown format", () => {
+    const result = validateSandboxExtensionApproval(
+      imageApproval(
+        { image: "docker.io/sbx/claude", tag: "latest" },
+        { format: "docker-kit-v2" },
+      ),
+    );
+    assert.equal(result.valid, false);
+  });
+
+  it("requires a tag", () => {
+    const result = validateSandboxExtensionApproval(
+      imageApproval({ image: "docker.io/sbx/claude" }),
+    );
+    assert.equal(result.valid, false);
+  });
+
+  it("rejects a source mixing an image and a repository", () => {
+    const result = validateSandboxExtensionApproval(
+      imageApproval({
+        image: "docker.io/sbx/claude",
+        tag: "latest",
+        url: "https://github.com/acme/kits.git",
+      }),
+    );
+    assert.equal(result.valid, false);
+  });
+
+  // Only Docker Hub's registry API is read during consolidation.
+  it("rejects an image on another registry", () => {
+    const result = validateSandboxExtensionApproval(
+      imageApproval({ image: "ghcr.io/acme/kit", tag: "latest" }),
+    );
+    assert.equal(result.valid, false);
+  });
+
+  it("rejects an image reference carrying a tag or digest itself", () => {
+    for (const image of [
+      "docker.io/sbx/claude:latest",
+      "docker.io/sbx/claude@sha256:" + "a".repeat(64),
+    ]) {
+      const result = validateSandboxExtensionApproval(
+        imageApproval({ image, tag: "latest" }),
+      );
+      assert.equal(result.valid, false, image);
+    }
+  });
+
+  it("rejects a tag with shell metacharacters", () => {
+    for (const tag of ["latest;rm -rf ~", "my tag", "`x`", ""]) {
+      const result = validateSandboxExtensionApproval(
+        imageApproval({ image: "docker.io/sbx/claude", tag }),
+      );
+      assert.equal(result.valid, false, tag);
+    }
   });
 });
 
@@ -1995,6 +2203,35 @@ describe("validateVendorData — sandbox extension approvals", () => {
   it("returns an empty list when the vendor has none", () => {
     const result = validateVendorData(validOrg, []);
     assert.deepEqual(result.sandboxExtensionApprovals, []);
+  });
+  it("accepts installConfigs naming the organization's own tool", () => {
+    const approval = sandboxExtensionApproval();
+    const result = validateVendorData(validOrg, [], {
+      sandboxExtensionApprovals: [
+        {
+          ...approval,
+          data: { ...approval.data, installConfigs: [{ tool: "test-tool" }] },
+        },
+      ],
+    });
+    assert.equal(result.valid, true, result.errors.join("\n"));
+  });
+
+  it("fails on installConfigs naming a tool the organization doesn't list", () => {
+    const approval = sandboxExtensionApproval();
+    const result = validateVendorData(validOrg, [], {
+      sandboxExtensionApprovals: [
+        {
+          ...approval,
+          data: {
+            ...approval.data,
+            installConfigs: [{ tool: "unknown-tool" }],
+          },
+        },
+      ],
+    });
+    assert.equal(result.valid, false);
+    assert.ok(result.errors.some((e) => e.includes("unknown-tool")));
   });
 });
 

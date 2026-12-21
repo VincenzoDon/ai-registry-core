@@ -62,5 +62,33 @@
   {
     "id": "opcoach",
     "repo": "https://github.com/eclipsefdn-ai-registry/ai-registry-opcoach.git"
+  },
+  {
+    "id": "wever-labs",
+    "repo": "https://github.com/eclipsefdn-ai-registry/ai-registry-wever-labs.git"
+  },
+  {
+    "id": "dnsdoctor",
+    "repo": "https://github.com/eclipsefdn-ai-registry/ai-registry-dnsdoctor.git"
+  },
+  {
+    "id": "hermes-labs",
+    "repo": "https://github.com/eclipsefdn-ai-registry/ai-registry-hermes-labs.git"
+  },
+  {
+    "id": "chenfeng-ai",
+    "repo": "https://github.com/eclipsefdn-ai-registry/ai-registry-chenfeng-ai.git"
+  },
+  {
+    "id": "agentcoffeebreak",
+    "repo": "https://github.com/eclipsefdn-ai-registry/ai-registry-agentcoffeebreak.git"
+  },
+  {
+    "id": "grace1sec",
+    "repo": "https://github.com/eclipsefdn-ai-registry/ai-registry-grace1sec.git"
+  },
+  {
+    "id": "tensorust",
+    "repo": "https://github.com/eclipsefdn-ai-registry/ai-registry-tensorust.git"
   }
 ]
