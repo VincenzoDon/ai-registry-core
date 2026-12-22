@@ -8,7 +8,10 @@
 #   apm install --policy https://ai.open-vsx.org/api/v1/orgs/alpha/apm-policy.yml
 #   apm audit --ci --policy https://ai.open-vsx.org/api/v1/orgs/alpha/apm-policy.yml
 #
-# With this policy, APM (checked with 0.42.0):
+# Needs APM 1.0.0 or later: the audit of earlier versions refuses plugins
+# installed from this organization's marketplace.
+#
+# With this policy, APM (checked with 1.0.0):
 # - blocks a skill or plugin at a path that isn't listed, even one from a
 #   listed repository or inside a listed folder.
 # - installs a plugin taken from this organization's marketplace at the
@@ -27,9 +30,7 @@
 #   copies such a plugin whole, with its servers, and matches none of
 #   them against mcp.allow.
 #
-# An empty list allows nothing. The dependencies.allow entries under
-# _marketplace/ are the names 'apm audit' gives packages installed from
-# the marketplace.
+# An empty list allows nothing.
 
 name: ai-registry-alpha
 version: 1.0.0
@@ -39,8 +40,6 @@ marketplace:
     - ai.open-vsx.org/api/v1/orgs/alpha/marketplace.json
 dependencies:
   allow:
-    - _marketplace/ai-registry-alpha/io.github.fixture-acme.agent-plugin
-    - _marketplace/ai-registry-alpha/io.github.fixture-acme.legacy-plugin
     - github.com/fixture-acme/agent-plugin
     - github.com/fixture-acme/legacy-plugin
     - github.com/fixture-acme/skills/skills/docs

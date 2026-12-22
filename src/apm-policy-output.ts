@@ -16,8 +16,10 @@ import type { MarketplaceFile } from "./marketplace-output.js";
 //
 // Like the marketplace file, this is a tool-specific rendering that lives
 // outside the website because it has to exist at a URL. Everything it writes
-// was checked against APM 0.42.0; what each list does and doesn't achieve
-// there is in the header of the file itself (see HEADER below).
+// was checked against APM 1.0.0; what each list does and doesn't achieve
+// there is in the header of the file itself (see HEADER below). 1.0.0 is also
+// the oldest version it works with: the audit of earlier ones doesn't match a
+// plugin installed from a marketplace against its repository, and refuses it.
 
 // --- Types ---
 
@@ -66,14 +68,6 @@ function withTrailingSlash(url: string): string {
 // APM's policy has no field for its own schema version; this is the version
 // of the policy as a document, which APM requires and only displays.
 const POLICY_VERSION = "1.0.0";
-
-// The owner segment APM gives a marketplace dependency declared in apm.yml as
-// `{ name, marketplace }` when `apm audit` matches it against
-// dependencies.allow: `<host>/_marketplace/<marketplaceName>/<entryName>`.
-// The host there is GITHUB_HOST or github.com, whatever host the plugin lives
-// on, so the pattern is written without one: a hostless pattern matches on
-// any host.
-const MARKETPLACE_OWNER = "_marketplace";
 
 // Characters APM's shell-style matching treats as a wildcard. A source that
 // carries one would allow more than the path that was approved, so it gets no
@@ -152,9 +146,9 @@ function sortedUnique(values: Iterable<string>): string[] {
  * approves.
  *
  * `marketplace` is the organization's own published marketplace file, absent
- * when it has none. The marketplace patterns are read off it rather than
- * rebuilt from the plugins, so the policy can't name an entry the file left
- * out.
+ * when it has none. It only decides whether marketplace.allow names one: APM
+ * matches a plugin installed from a marketplace against its repository, which
+ * dependencies.allow lists anyway.
  *
  * `siteUrl` is the base URL the build is served at, which marketplace.allow
  * names the marketplace file under.
@@ -215,12 +209,6 @@ export function buildApmPolicy(
     }
   }
 
-  for (const entry of marketplace?.plugins ?? []) {
-    dependencies.push(
-      `${MARKETPLACE_OWNER}/${marketplace!.name}/${entry.name}`,
-    );
-  }
-
   for (const server of entries.mcp) {
     if (approvedBy(server, org.id)) mcp.push(server.serverId);
   }
@@ -253,7 +241,7 @@ export function buildApmPolicy(
 
 // --- File ---
 
-// What the policy does and doesn't achieve, as checked against APM 0.42.0.
+// What the policy does and doesn't achieve, as checked against APM 1.0.0.
 // APM warns about an unknown top-level key, so none of this can be data.
 function header(
   policy: ApmPolicy,
@@ -310,7 +298,10 @@ function header(
     `  apm install --policy ${url}`,
     `  apm audit --ci --policy ${url}`,
     "",
-    "With this policy, APM (checked with 0.42.0):",
+    "Needs APM 1.0.0 or later: the audit of earlier versions refuses plugins",
+    "installed from this organization's marketplace.",
+    "",
+    "With this policy, APM (checked with 1.0.0):",
     "- blocks a skill or plugin at a path that isn't listed, even one from a",
     "  listed repository or inside a listed folder.",
     "- installs a plugin taken from this organization's marketplace at the",
@@ -325,9 +316,7 @@ function header(
     "  copies such a plugin whole, with its servers, and matches none of",
     "  them against mcp.allow.",
     "",
-    "An empty list allows nothing. The dependencies.allow entries under",
-    `${MARKETPLACE_OWNER}/ are the names 'apm audit' gives packages installed from`,
-    "the marketplace.",
+    "An empty list allows nothing.",
   ];
 }
 

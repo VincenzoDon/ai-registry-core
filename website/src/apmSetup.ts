@@ -4,8 +4,10 @@ import type { Plugin } from "./types";
  * What an APM (github.com/microsoft/apm) user copies to install only what one
  * organization approved: the organization's published marketplace declared in
  * the project's `apm.yml`, and its published policy at install and in CI.
- * Every rule here was checked against APM 0.42.0; see src/apm-policy-output.ts
- * for the policy itself.
+ * Every rule here was checked against APM 1.0.0; see src/apm-policy-output.ts
+ * for the policy itself. It is also the oldest version the setup works with:
+ * `apm audit --ci` in 0.42.0 and older judges a marketplace plugin by a name
+ * the policy doesn't list, and refuses it.
  */
 export interface ApmSetup {
   // Lines for the project's `apm.yml`, with one of the organization's plugins
@@ -14,12 +16,14 @@ export interface ApmSetup {
   apmYml: string;
   installCommand: string;
   auditCommand: string;
-  // Sets the policy once for the shell (APM 0.42.0 and later). Not the same
-  // as `--policy` on every command: it replaces a policy APM discovers, which
-  // `apm install --policy` adds to.
+  // Sets the policy once for the shell. Not the same as `--policy` on every
+  // command: it replaces a policy APM discovers, which `apm install --policy`
+  // adds to.
   policySourceCommand: string;
   // Whether the snippet sets `targets: [copilot]`, which it does when the
-  // example is an Agent Plugin.
+  // example is an Agent Plugin. Where it doesn't, the page says when to add
+  // it: APM goes by the `$schema` in `plugin.json` alone, so a plugin the
+  // registry's stricter check rejects can still be an Agent Plugin to APM.
   copilotTarget: boolean;
 }
 

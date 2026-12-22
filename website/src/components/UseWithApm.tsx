@@ -46,10 +46,16 @@ export function UseWithApm({
         command={setup.apmYml}
         lead={
           <>
-            Add to your project's <code>apm.yml</code>, with any plugin from
-            this marketplace as the dependency.
-            {setup.copilotTarget &&
-              " APM installs an Agent Plugin for the Copilot target only."}
+            Needs APM 1.0.0 or later. Add to your project's <code>apm.yml</code>
+            , with any plugin from this marketplace as the dependency.{" "}
+            {setup.copilotTarget ? (
+              "APM installs an Agent Plugin for the Copilot target only."
+            ) : (
+              <>
+                If APM says the plugin installs for the <code>copilot</code>{" "}
+                target only, add <code>targets: [copilot]</code>.
+              </>
+            )}
           </>
         }
       />
@@ -71,9 +77,9 @@ export function UseWithApm({
         command={setup.policySourceCommand}
         lead={
           <>
-            Or set the policy once (APM 0.42.0 and later). Where a project also
-            has a policy APM discovers from its git remote, this replaces it,
-            while <code>apm install --policy</code> adds to it.{" "}
+            Or set the policy once. Where a project also has a policy APM
+            discovers from its git remote, this replaces it, while{" "}
+            <code>apm install --policy</code> adds to it.{" "}
             <Link to="/docs/apm#setup" className="text-primary hover:underline">
               How the two differ
             </Link>

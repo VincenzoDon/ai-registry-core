@@ -36,8 +36,10 @@ export function ApmPage() {
         organization, APM installs only what that organization approved.
       </p>
       <p className="mb-3 leading-relaxed text-sm text-muted-foreground">
-        Everything on this page was checked with APM 0.42.0, with the policy
-        read from a local copy of the file.
+        The setup below needs APM 1.0.0 or later: in 0.42.0 and older,{" "}
+        <InlineCode>apm audit --ci</InlineCode> refuses plugins installed from
+        the organization's marketplace. Everything on this page was checked with
+        APM 1.0.0, with the policy read from a local copy of the file.
       </p>
 
       <DocsSection id="how-it-works">
@@ -105,8 +107,7 @@ dependencies:
         <CodeBlock>{`apm install --policy ${ORG_URL}/apm-policy.yml
 apm audit --ci --policy ${ORG_URL}/apm-policy.yml`}</CodeBlock>
         <p className="mb-3 leading-relaxed">
-          From APM 0.42.0 on, the policy can be set once instead, for both
-          commands:
+          Or set the policy once, for both commands:
         </p>
         <CodeBlock>{`export APM_POLICY_SOURCE=${ORG_URL}/apm-policy.yml`}</CodeBlock>
         <p className="mb-3 leading-relaxed">
@@ -115,6 +116,11 @@ apm audit --ci --policy ${ORG_URL}/apm-policy.yml`}</CodeBlock>
           <InlineCode>apm audit --ci --policy</InlineCode> use the named policy
           in its place. <InlineCode>apm install --policy</InlineCode> adds the
           named policy to it, and an install has to pass both.
+        </p>
+        <p className="mb-3 leading-relaxed">
+          <InlineCode>apm config set policy-source</InlineCode> is not a
+          substitute: APM applies it to user-scope (<InlineCode>-g</InlineCode>)
+          commands only, and an install in a project ignores it.
         </p>
         <p className="mb-3 leading-relaxed">
           APM keeps a policy it fetched from a URL for an hour by default. A
@@ -208,6 +214,13 @@ apm audit --ci --policy ${ORG_URL}/apm-policy.yml`}</CodeBlock>
           the target when its example plugin is one.
         </p>
         <p className="mb-3 leading-relaxed">
+          APM goes by the <InlineCode>$schema</InlineCode> in{" "}
+          <InlineCode>plugin.json</InlineCode>, while the registry checks the
+          whole plugin against the specification. A plugin without the
+          registry's Agent Plugin badge can therefore still be one to APM, and
+          then needs the same target.
+        </p>
+        <p className="mb-3 leading-relaxed">
           For other tools, each plugin's page in the registry has per-tool
           install instructions that don't go through APM.
         </p>
@@ -236,10 +249,15 @@ apm audit --ci --policy ${ORG_URL}/apm-policy.yml`}</CodeBlock>
           APM installs for the tools it finds set up in the project, such as a{" "}
           <InlineCode>.claude/</InlineCode> folder, and stops in a project with
           none until the command names one with{" "}
-          <InlineCode>--target</InlineCode>. A skill at the root of its
-          repository gets no command: APM decides from the repository's contents
-          what it installs, and installs one that also holds a plugin manifest
-          as a plugin.
+          <InlineCode>--target</InlineCode>. If the tool's folder isn't
+          committed to git, APM treats the install as your own: it installs the
+          skill and adds it to <InlineCode>apm.yml</InlineCode>, but the
+          lockfile records no deployment for the team.
+        </p>
+        <p className="mb-3 leading-relaxed">
+          A skill at the root of its repository gets no command: APM decides
+          from the repository's contents what it installs, and installs one that
+          also holds a plugin manifest as a plugin.
         </p>
       </DocsSection>
 

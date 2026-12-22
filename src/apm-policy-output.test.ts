@@ -257,7 +257,7 @@ describe("buildApmPolicy", () => {
     ]);
   });
 
-  it("allows the organization's marketplace and names each entry the way apm audit does", () => {
+  it("allows the organization's marketplace, and its plugins by repository", () => {
     const plugins = [
       plugin(),
       plugin({
@@ -276,40 +276,13 @@ describe("buildApmPolicy", () => {
       "ai.open-vsx.org/api/v1/orgs/theia/marketplace.json",
     ]);
     assert.deepEqual(policy?.dependencies.allow, [
-      "_marketplace/ai-registry-theia/io.github.aws.aws-core",
-      "_marketplace/ai-registry-theia/io.github.googlecloudplatform.spanner-plugin",
       "github.com/GoogleCloudPlatform/spanner-plugin",
       "github.com/aws/agent-toolkit-for-aws/plugins/aws-core",
     ]);
-  });
-
-  it("names only the entries the marketplace file lists", () => {
-    // Both ids derive the entry name "a.b.c", so the file keeps one. The
-    // policy still allows both repositories, for a direct install.
-    const plugins = [
-      plugin({
-        pluginId: "a.b/c",
-        source: { url: "https://github.com/a/one" },
-      }),
-      plugin({
-        pluginId: "a/b.c",
-        source: { url: "https://github.com/a/two" },
-      }),
-    ];
-    const originalWarn = console.warn;
-    console.warn = () => {};
-    let marketplace;
-    try {
-      marketplace = buildOrgMarketplace(plugins, ORG);
-    } finally {
-      console.warn = originalWarn;
-    }
-    const policy = buildApmPolicy(ORG, entries({ plugins }), marketplace);
-    assert.deepEqual(policy?.dependencies.allow, [
-      "_marketplace/ai-registry-theia/a.b.c",
-      "github.com/a/one",
-      "github.com/a/two",
-    ]);
+    // The name APM's audit matched before 1.0.0. Nothing has it since.
+    assert.ok(
+      !policy?.dependencies.allow.some((p) => p.startsWith("_marketplace/")),
+    );
   });
 
   it("allows the MCP servers of a plugin that isn't an Agent Plugin, by name", () => {
@@ -462,6 +435,12 @@ describe("renderApmPolicy", () => {
       header,
       /apm install --policy https:\/\/ai\.open-vsx\.org\/api\/v1\/orgs\/theia\/apm-policy\.yml/,
     );
+  });
+
+  it("names the APM version it needs and was checked with", () => {
+    const text = renderApmPolicy(policy, ORG, GENERATED_AT);
+    assert.match(text, /# Needs APM 1\.0\.0 or later/);
+    assert.match(text, /APM \(checked with 1\.0\.0\)/);
   });
 
   it("states the MCP rules the policy carries", () => {
