@@ -1777,10 +1777,9 @@ function writeOutput(
     // An organization can list plugins and still get no file (see
     // publishOrgMarketplaces), so orgs/<id>.json says whether it exists.
     const marketplace = orgMarketplaces.get(org.id);
-    // Given the marketplace just looked up, so the policy names that file only
-    // when it exists. Undefined when it would allow nothing, which
-    // orgs/<id>.json says too.
-    const apmPolicy = buildApmPolicy(org, output, marketplace, siteUrl);
+    const hasMarketplace = marketplace !== undefined;
+    // Undefined when it would allow nothing, which orgs/<id>.json says too.
+    const apmPolicy = buildApmPolicy(org, output, hasMarketplace, siteUrl);
 
     write(resolve(orgsDir, `${org.id}.json`), {
       mcp: buildOrgEntryView(org.id, output.mcp),
@@ -1789,7 +1788,7 @@ function writeOutput(
       agents: buildOrgEntryView(org.id, output.agents),
       sandboxTools: buildOrgEntryView(org.id, output.sandboxTools),
       sandboxFeatures: buildOrgEntryView(org.id, output.sandboxFeatures),
-      hasMarketplace: marketplace !== undefined,
+      hasMarketplace,
       hasApmPolicy: apmPolicy !== undefined,
     });
 

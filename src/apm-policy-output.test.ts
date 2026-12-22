@@ -7,7 +7,6 @@ import {
   renderApmPolicy,
   type ApmPolicyEntries,
 } from "./apm-policy-output.js";
-import { buildOrgMarketplace } from "./marketplace-output.js";
 import type { McpEntry, PluginEntry, SkillEntry } from "./consolidate.js";
 
 const COMMIT = "7b4a44e40e0112233445566778899aabbccddeef";
@@ -269,8 +268,7 @@ describe("buildApmPolicy", () => {
         },
       }),
     ];
-    const marketplace = buildOrgMarketplace(plugins, ORG);
-    const policy = buildApmPolicy(ORG, entries({ plugins }), marketplace);
+    const policy = buildApmPolicy(ORG, entries({ plugins }), true);
 
     assert.deepEqual(policy?.marketplace.allow, [
       "ai.open-vsx.org/api/v1/orgs/theia/marketplace.json",
@@ -279,10 +277,6 @@ describe("buildApmPolicy", () => {
       "github.com/GoogleCloudPlatform/spanner-plugin",
       "github.com/aws/agent-toolkit-for-aws/plugins/aws-core",
     ]);
-    // The name APM's audit matched before 1.0.0. Nothing has it since.
-    assert.ok(
-      !policy?.dependencies.allow.some((p) => p.startsWith("_marketplace/")),
-    );
   });
 
   it("allows the MCP servers of a plugin that isn't an Agent Plugin, by name", () => {
@@ -507,11 +501,10 @@ describe("renderApmPolicy", () => {
 
   it("names the site the build is served at, for a build that isn't production's", () => {
     const preview = "https://example.github.io/ai-registry-core";
-    const plugins = [plugin()];
     const built = buildApmPolicy(
       ORG,
-      entries({ plugins }),
-      buildOrgMarketplace(plugins, ORG),
+      entries({ plugins: [plugin()] }),
+      true,
       preview,
     )!;
     assert.deepEqual(built.marketplace.allow, [

@@ -5,7 +5,6 @@ import type {
   PluginEntry,
   SkillEntry,
 } from "./consolidate.js";
-import type { MarketplaceFile } from "./marketplace-output.js";
 
 // Builds the APM policy the registry publishes per organization, next to its
 // marketplace file (see marketplace-output.ts). APM (github.com/microsoft/apm)
@@ -145,18 +144,13 @@ function sortedUnique(values: Iterable<string>): string[] {
  * policy as it gets a marketplace, and the header says it lists rather than
  * approves.
  *
- * `marketplace` is the organization's own published marketplace file, absent
- * when it has none. It only decides whether marketplace.allow names one: APM
- * matches a plugin installed from a marketplace against its repository, which
- * dependencies.allow lists anyway.
- *
  * `siteUrl` is the base URL the build is served at, which marketplace.allow
  * names the marketplace file under.
  */
 export function buildApmPolicy(
   org: ApmPolicyOrg,
   entries: ApmPolicyEntries,
-  marketplace?: MarketplaceFile,
+  hasMarketplace = false,
   siteUrl: string = DEFAULT_SITE_URL,
 ): ApmPolicy | undefined {
   const name = `ai-registry-${org.id}`;
@@ -219,7 +213,7 @@ export function buildApmPolicy(
     enforcement: "block",
     marketplace: {
       // A scheme is ignored by APM, and the documented form has none.
-      allow: marketplace
+      allow: hasMarketplace
         ? [
             `${withTrailingSlash(siteUrl).replace(/^https?:\/\//, "")}api/v1/orgs/${org.id}/marketplace.json`,
           ]
