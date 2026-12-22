@@ -50,6 +50,19 @@ export const DOCS_NAV: DocsPageEntry[] = [
     ],
   },
   {
+    path: "/docs/apm",
+    label: "APM",
+    sections: [
+      { id: "how-it-works", label: "How it works" },
+      { id: "setup", label: "Setup" },
+      { id: "enforced", label: "What is enforced" },
+      { id: "not-enforced", label: "What isn't enforced" },
+      { id: "agent-plugins", label: "Agent Plugins and targets" },
+      { id: "skills", label: "Skills" },
+      { id: "mcp-servers", label: "MCP servers" },
+    ],
+  },
+  {
     path: "/docs/ard",
     label: "ARD",
     sections: [

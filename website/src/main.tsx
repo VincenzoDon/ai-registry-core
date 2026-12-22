@@ -17,6 +17,7 @@ import { AboutPage } from "./pages/AboutPage.tsx";
 import { DocsLayout } from "./components/docs/DocsLayout.tsx";
 import { ApiPage } from "./pages/docs/ApiPage.tsx";
 import { ClientsPage } from "./pages/docs/ClientsPage.tsx";
+import { ApmPage } from "./pages/docs/ApmPage.tsx";
 import { ArdPage } from "./pages/docs/ArdPage.tsx";
 import { TermsPage } from "./pages/TermsPage.tsx";
 import { NotFoundPage } from "./pages/NotFoundPage.tsx";
@@ -40,6 +41,7 @@ const router = createBrowserRouter(
             { index: true, element: <Navigate to="/docs/api" replace /> },
             { path: "api", element: <ApiPage /> },
             { path: "clients", element: <ClientsPage /> },
+            { path: "apm", element: <ApmPage /> },
             { path: "ard", element: <ArdPage /> },
           ],
         },
