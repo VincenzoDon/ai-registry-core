@@ -1,0 +1,48 @@
+name: Holiday notice
+
+# Greets every new issue and pull request with a note that replies
+# may be slow over the holidays. Stops posting on its own once the team is back;
+# delete this file afterwards.
+#
+# pull_request_target so pull requests from forks get the comment too. It is safe
+# here because the job never checks out or runs the pull request's code.
+on:
+  issues:
+    types: [opened]
+  pull_request_target:
+    types: [opened]
+
+permissions:
+  issues: write
+  pull-requests: write
+
+jobs:
+  notice:
+    if: github.actor != 'dependabot[bot]' && github.actor != 'github-actions[bot]'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Post holiday notice
+        uses: actions/github-script@ed597411d8f924073f98dfc5c65a23a2325f34cd # v8.0.0
+        with:
+          script: |
+            const BACK_ON = new Date("2027-01-04T00:00:00Z");
+            if (new Date() >= BACK_ON) {
+              core.info("Holiday notice period is over; nothing to post.");
+              return;
+            }
+
+            const body = [
+              "Thanks for reaching out! 🎄",
+              "",
+              "Due to the holiday season, replies to issues and pull requests may be delayed. We'll be fully back on **January 4th**.",
+              "",
+              "Happy holidays and all the best for the New Year! ✨",
+            ].join("\n");
+
+            const number = context.payload.issue?.number ?? context.payload.pull_request.number;
+            await github.rest.issues.createComment({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              issue_number: number,
+              body,
+            });
