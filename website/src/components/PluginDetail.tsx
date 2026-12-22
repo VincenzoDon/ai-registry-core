@@ -1,5 +1,7 @@
 import { useState } from "react";
+import { Tags } from "./Tags";
 import { ArrowLeft, CircleAlert } from "lucide-react";
+import { Link } from "react-router-dom";
 import type {
   Plugin,
   Organization,
@@ -21,6 +23,7 @@ import { InstallFromCli } from "./InstallFromCli";
 import { TabButtons } from "./TabButtons";
 import { ApprovedTarget } from "./ApprovedTarget";
 import { AgentPluginBadge } from "./AgentPluginBadge";
+import { apmBlockLink } from "../apmSetup";
 
 export function PluginDetail({
   plugin,
@@ -94,21 +97,7 @@ export function PluginDetail({
           By {plugin.author}
         </div>
       )}
-      {plugin.keywords && plugin.keywords.length > 0 && (
-        <div className="flex gap-2 flex-wrap mb-6">
-          {/* Keywords come straight from the manifest, unlike contained
-              skills/servers below which are keyed on unique fields — dedupe
-              here since a repeated keyword would otherwise collide on key. */}
-          {[...new Set(plugin.keywords)].map((keyword) => (
-            <span
-              key={keyword}
-              className="text-xs px-2 py-0.5 rounded-full border border-border bg-muted/30 text-muted-foreground"
-            >
-              {keyword}
-            </span>
-          ))}
-        </div>
-      )}
+      <Tags tags={plugin.keywords} className="mb-6" />
 
       <ContainedComponents
         skills={plugin.containedSkills}
@@ -138,7 +127,42 @@ export function PluginDetail({
           (orgId) => getOrg(orgId)?.name ?? orgId,
         )}
       />
+      <ApmPointer plugin={plugin} getOrg={getOrg} />
     </div>
+  );
+}
+
+// APM gets no tab of its own: it installs a plugin from an organization's
+// marketplace, which that organization's page sets up once for all of its
+// plugins. An organization in `publishedMarketplaces` has a marketplace file
+// listing this plugin, and so a policy and the "Use with APM" block.
+function ApmPointer({
+  plugin,
+  getOrg,
+}: {
+  plugin: Plugin;
+  getOrg: (id: string) => Organization | undefined;
+}) {
+  const orgIds = [
+    ...new Set((plugin.publishedMarketplaces ?? []).map((m) => m.orgId)),
+  ];
+  if (orgIds.length === 0) return null;
+  return (
+    <p className="mt-6 text-xs text-muted-foreground">
+      With APM, install this plugin from an organization&apos;s marketplace. Use
+      with APM:{" "}
+      {orgIds.map((orgId, i) => (
+        <span key={orgId}>
+          {i > 0 && ", "}
+          <Link
+            to={apmBlockLink(orgId)}
+            className="text-primary hover:underline"
+          >
+            {getOrg(orgId)?.name ?? orgId}
+          </Link>
+        </span>
+      ))}
+    </p>
   );
 }
 

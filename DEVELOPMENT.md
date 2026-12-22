@@ -85,11 +85,12 @@ LOCAL_VENDORS_DIR=/path/to/parent/dir npm run dev
 
 ### Environment variables
 
-| Variable            | Used by              | Description                                                                                             |
-| ------------------- | -------------------- | ------------------------------------------------------------------------------------------------------- |
-| `LOCAL_VENDORS_DIR` | `consolidate`, `dev` | Path to parent directory containing vendor repos                                                        |
-| `GH_TOKEN`          | `consolidate`        | GitHub PAT for cloning private vendor repos. Injected into clone URL. Not needed once repos are public. |
-| `BASE_PATH`         | `website:build`      | Base path for GitHub Pages deployment. Defaults to `/`. Set by CI from `configure-pages` output.        |
+| Variable            | Used by              | Description                                                                                                                                                                                                         |
+| ------------------- | -------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `LOCAL_VENDORS_DIR` | `consolidate`, `dev` | Path to parent directory containing vendor repos                                                                                                                                                                    |
+| `GH_TOKEN`          | `consolidate`        | GitHub PAT for cloning private vendor repos. Injected into clone URL. Not needed once repos are public.                                                                                                             |
+| `REGISTRY_SITE_URL` | `consolidate`        | Base URL the build is served at, named in the published APM policies. Defaults to production. Set by CI from `configure-pages` output for the Pages preview, and by `build.sh` from the base URL Jenkins passes it. |
+| `BASE_PATH`         | `website:build`      | Base path for GitHub Pages deployment. Defaults to `/`. Set by CI from `configure-pages` output.                                                                                                                    |
 
 ## GitHub Actions
 

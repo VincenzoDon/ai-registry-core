@@ -343,10 +343,10 @@ consolidation start cloning the repository, and lists the organization).
    "AI Registry vendor repository for <name>".
 2. The local `main` is pushed. **Before** the ruleset in step 3: the ruleset enforces the `validate`
    check on branch creation too, so it would block the initial push.
-3. The repository has the same branch ruleset as an existing organization repository, so all of them
-   stay alike: pull request required with 0 approvals and resolved review threads, squash-only,
-   required `validate` check from GitHub Actions with the branch up to date, no force pushes or
-   deletion, no bypass. Copying an existing ruleset's definition is the easiest way.
+3. The repository has the same branch ruleset as `ai-registry-eclipsesource`, the reference for all
+   organization repositories, so they stay alike: pull request required with 0 approvals and resolved
+   review threads, squash-only, required `validate` check from GitHub Actions with the branch up to
+   date, no force pushes or deletion, no bypass. Copying that ruleset's definition is the easiest way.
 4. The repository receives the organization secret `CORE_REGISTRY_DISPATCH_TOKEN` (it may be limited
    to selected repositories). Without it, CI warns "CORE_REGISTRY_DISPATCH_TOKEN not set" and a push
    to `main` doesn't trigger consolidation.

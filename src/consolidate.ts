@@ -47,6 +47,8 @@ import {
   type MarketplaceFile,
   type PublishedMarketplace,
 } from "./marketplace-output.js";
+import { buildApmPolicy, renderApmPolicy } from "./apm-policy-output.js";
+import { buildArdManifest } from "./ard-output.js";
 import { enrichSandboxExtensions, type SandboxKind } from "./sandbox-source.js";
 import { enrichDockerKits, type DockerKitKind } from "./docker-kit-source.js";
 import { authenticatedRepoUrl, remoteBranchesLookup } from "./git-source.js";
@@ -1714,6 +1716,7 @@ function writeOutput(
   output: ConsolidatedOutput,
   generatedAt: string,
   outputDir: string,
+  siteUrl: string | undefined,
 ): void {
   mkdirSync(outputDir, { recursive: true });
 
@@ -1774,6 +1777,9 @@ function writeOutput(
     // An organization can list plugins and still get no file (see
     // publishOrgMarketplaces), so orgs/<id>.json says whether it exists.
     const marketplace = orgMarketplaces.get(org.id);
+    const hasMarketplace = marketplace !== undefined;
+    // Undefined when it would allow nothing, which orgs/<id>.json says too.
+    const apmPolicy = buildApmPolicy(org, output, hasMarketplace, siteUrl);
 
     write(resolve(orgsDir, `${org.id}.json`), {
       mcp: buildOrgEntryView(org.id, output.mcp),
@@ -1782,17 +1788,28 @@ function writeOutput(
       agents: buildOrgEntryView(org.id, output.agents),
       sandboxTools: buildOrgEntryView(org.id, output.sandboxTools),
       sandboxFeatures: buildOrgEntryView(org.id, output.sandboxFeatures),
-      hasMarketplace: marketplace !== undefined,
+      hasMarketplace,
+      hasApmPolicy: apmPolicy !== undefined,
     });
 
-    // orgs/<id>/marketplace.json and orgs/<id>.json sit side by side.
-    if (!marketplace) continue;
-    const orgMarketplaceDir = resolve(orgsDir, org.id);
-    mkdirSync(orgMarketplaceDir, { recursive: true });
-    writeMarketplace(
-      resolve(orgMarketplaceDir, "marketplace.json"),
-      marketplace,
-    );
+    // orgs/<id>/marketplace.json, orgs/<id>/apm-policy.yml and orgs/<id>.json
+    // sit side by side.
+    if (!marketplace && !apmPolicy) continue;
+    const orgDir = resolve(orgsDir, org.id);
+    mkdirSync(orgDir, { recursive: true });
+    if (marketplace) {
+      writeMarketplace(resolve(orgDir, "marketplace.json"), marketplace);
+    }
+    if (apmPolicy) {
+      // YAML, so it can't go through `write`: the generation time is in its
+      // header comment instead. See apm-policy-output.ts.
+      const policyPath = resolve(orgDir, "apm-policy.yml");
+      writeFileSync(
+        policyPath,
+        renderApmPolicy(apmPolicy, org, generatedAt, siteUrl),
+      );
+      console.log(`Written: ${policyPath}`);
+    }
   }
 
   writeMarketplace(
@@ -1803,6 +1820,18 @@ function writeOutput(
       output.organizations.filter((o) => o.inferred).map((o) => o.id),
     ),
   );
+
+  // Served at /.well-known/ard.json, outside the API, so it lives outside
+  // dist/api/v1 too; website:prepare copies it into place.
+  const { manifest: ard, duplicates } = buildArdManifest(output);
+  for (const { registryId, identifier } of duplicates) {
+    annotate(
+      `"${registryId}" left out of ard.json: its ARD identifier ${identifier} is already taken by another entry`,
+    );
+  }
+  const wellKnownDir = resolve(ROOT, "dist/.well-known");
+  mkdirSync(wellKnownDir, { recursive: true });
+  write(resolve(wellKnownDir, "ard.json"), ard);
 
   console.log(`\n  Organizations: ${output.organizations.length}`);
   console.log(`  Tools: ${output.tools.length}`);
@@ -1820,12 +1849,17 @@ export interface ConsolidateOptions {
   vendorsFile?: string;
   outputDir?: string;
   generatedAt?: string;
+  // The base URL this build is served at, when that isn't production: the
+  // published APM policies name their marketplace file under it. See
+  // DEFAULT_SITE_URL in apm-policy-output.ts.
+  siteUrl?: string;
 }
 
 export async function main({
   vendorsFile = resolve(ROOT, "vendors.json"),
   outputDir = resolve(ROOT, "dist/api/v1"),
   generatedAt = new Date().toISOString(),
+  siteUrl,
 }: ConsolidateOptions = {}): Promise<void> {
   console.log("=== AI Registry Consolidation ===\n");
 
@@ -2049,5 +2083,5 @@ export async function main({
   output.sandboxFeatures.sort((a, b) =>
     a.sandboxExtensionId.localeCompare(b.sandboxExtensionId),
   );
-  writeOutput(output, generatedAt, outputDir);
+  writeOutput(output, generatedAt, outputDir, siteUrl);
 }
